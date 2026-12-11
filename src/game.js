@@ -23,6 +23,9 @@ class DesertSurvivalGame {
     this.stormIntensity = 0;
     this.stormScrollX = 0;
     this.stormScrollY = 0;
+    this.floodIntensity = 0;
+    this.floodScrollX = 0;
+    this.floodScrollY = 0;
     this.damageFlash = 0;
 
     // UI 요소
@@ -36,10 +39,12 @@ class DesertSurvivalGame {
       missionStage: document.getElementById('mission-stage'),
       missionDesc: document.getElementById('mission-desc'),
       invWater: document.getElementById('inv-water').querySelector('b'),
+      invRaft: document.getElementById('inv-raft').querySelector('b'),
       invScrap: document.getElementById('inv-scrap').querySelector('b'),
       invParts: document.getElementById('inv-parts').querySelector('b'),
       surviveTimer: document.getElementById('survive-timer'),
       alertBanner: document.getElementById('alert-banner'),
+      alertIcon: document.getElementById('alert-icon'),
       alertText: document.getElementById('alert-text'),
       alertCountdown: document.getElementById('alert-countdown'),
       toastMsg: document.getElementById('toast-msg'),
@@ -73,6 +78,8 @@ class DesertSurvivalGame {
     });
 
     this.sandCloudTex = this._createSandCloudTexture();
+    this.floodWaterTex = this._createFloodWaterTexture();
+    this.floodFoamTex = this._createFloodFoamTexture();
     this._bindButtons();
     this._resize();
     window.addEventListener('resize', () => this._resize());
@@ -120,6 +127,90 @@ class DesertSurvivalGame {
     return c;
   }
 
+  _createFloodWaterTexture() {
+    // 실사 같은 사막 돌발 홍수 흙탕물/격류 텍스처 (타일링 가능)
+    const size = 512;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const g = c.getContext('2d');
+
+    g.fillStyle = 'rgba(42, 54, 52, 0.78)';
+    g.fillRect(0, 0, size, size);
+
+    // 소용돌이치는 흙탕물 & 퇴적물 흐름
+    for (let i = 0; i < 85; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const rx = 44 + Math.random() * 110;
+      const ry = 14 + Math.random() * 34;
+      const isSilty = Math.random() > 0.45;
+      const alpha = 0.08 + Math.random() * 0.16;
+
+      for (const ox of [-size, 0, size]) {
+        for (const oy of [-size, 0, size]) {
+          g.save();
+          g.translate(x + ox, y + oy);
+          g.rotate(0.28);
+          const grad = g.createRadialGradient(0, 0, 2, 0, 0, rx);
+          grad.addColorStop(0, isSilty ? `rgba(112, 86, 54, ${alpha})` : `rgba(22, 46, 56, ${alpha})`);
+          grad.addColorStop(1, 'rgba(30, 42, 42, 0)');
+          g.fillStyle = grad;
+          g.beginPath();
+          g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+          g.fill();
+          g.restore();
+        }
+      }
+    }
+
+    // 수면 빛 반사 (스페큘러 하이라이트)
+    for (let i = 0; i < 160; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const len = 18 + Math.random() * 48;
+      g.strokeStyle = `rgba(186, 224, 232, ${0.06 + Math.random() * 0.14})`;
+      g.lineWidth = 1 + Math.random() * 2;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + len, y + len * 0.28);
+      g.stroke();
+    }
+
+    return c;
+  }
+
+  _createFloodFoamTexture() {
+    // 실사 같은 급류 물거품/파도 포말 텍스처
+    const size = 512;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const g = c.getContext('2d');
+
+    for (let i = 0; i < 110; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const len = 28 + Math.random() * 82;
+      const thick = 2 + Math.random() * 6;
+      const alpha = 0.08 + Math.random() * 0.18;
+
+      for (const ox of [-size, 0, size]) {
+        for (const oy of [-size, 0, size]) {
+          g.strokeStyle = `rgba(236, 248, 255, ${alpha})`;
+          g.lineWidth = thick;
+          g.lineCap = 'round';
+          g.beginPath();
+          g.moveTo(x + ox, y + oy);
+          g.quadraticCurveTo(x + ox + len * 0.5, y + oy + 8, x + ox + len, y + oy + len * 0.28);
+          g.stroke();
+        }
+      }
+    }
+
+    return c;
+  }
+
   async _init() {
     this.assets = await loadAssets();
     this.resetWorld();
@@ -150,6 +241,7 @@ class DesertSurvivalGame {
       if (this.state !== 'playing') return;
       this.state = 'paused';
       this.sound.setStormIntensity(0);
+      this.sound.setFloodIntensity(0);
       this.sound.setBgmDucking(true);
       this.ui.overlay.classList.remove('hidden');
       this.ui.pauseCard.classList.remove('hidden');
@@ -167,6 +259,7 @@ class DesertSurvivalGame {
     document.getElementById('btn-quit').addEventListener('click', () => {
       this.state = 'menu';
       this.sound.setStormIntensity(0);
+      this.sound.setFloodIntensity(0);
       this.sound.setBgmDucking(true);
       this.ui.pauseCard.classList.add('hidden');
       this.ui.startCard.classList.remove('hidden');
@@ -213,9 +306,11 @@ class DesertSurvivalGame {
     this.elapsedTime = 0;
     this.toastTimer = 0;
     this.stormIntensity = 0;
+    this.floodIntensity = 0;
     this.damageFlash = 0;
     this.quicksandSfxCooldown = 0;
     this.sound.setStormIntensity(0);
+    this.sound.setFloodIntensity(0);
 
     this.player = {
       x: WORLD_W / 2,
@@ -228,9 +323,13 @@ class DesertSurvivalGame {
       heat: 20,
       bottles: 1,
       maxBottles: 3,
+      rafts: 0,
+      maxRafts: 2,
+      raftActive: false,
       scrap: 0,
       parts: 0,
       inShade: false,
+      inHighGround: false,
       inQuicksand: false,
       facing: 1,
       isMoving: false
@@ -247,6 +346,15 @@ class DesertSurvivalGame {
       thickness: 1 + Math.random() * 2.2,
       speed: 620 + Math.random() * 820,
       alpha: 0.18 + Math.random() * 0.55
+    }));
+
+    // 돌발 홍수 빗줄기 / 물보라 파티클
+    this.rainDrops = Array.from({ length: 180 }, () => ({
+      x: Math.random() * this.viewW,
+      y: Math.random() * this.viewH,
+      len: 18 + Math.random() * 34,
+      speed: 780 + Math.random() * 520,
+      alpha: 0.22 + Math.random() * 0.45
     }));
 
     this.ambientDust = Array.from({ length: 55 }, () => ({
@@ -322,6 +430,14 @@ class DesertSurvivalGame {
       { x: 1760, y: 1520, size: 78, collected: false, name: '태양광 패널', color: '#34d399' }
     ];
 
+    // 돌발 홍수 회피 아이템: 비상 구명튜브 (재생성)
+    this.lifeRafts = [
+      { x: WORLD_W / 2 + 230, y: WORLD_H / 2 + 160, size: 68, cooldown: 0 },
+      { x: 760, y: 650, size: 68, cooldown: 0 },
+      { x: 1730, y: 1170, size: 68, cooldown: 0 },
+      { x: 1210, y: 470, size: 68, cooldown: 0 }
+    ];
+
     this.nearbyTarget = null;
     this._updateHUD();
   }
@@ -391,6 +507,15 @@ class DesertSurvivalGame {
       } else {
         this.showToast('🌵 선인장 수액으로 수분 +22 회복!');
       }
+    } else if (t.type === 'lifeRaft') {
+      if (this.player.rafts >= this.player.maxRafts) {
+        this.showToast(`🛟 구명튜브를 이미 최대(${this.player.maxRafts}개) 보유 중입니다.`);
+        return;
+      }
+      t.obj.cooldown = 40;
+      this.player.rafts += 1;
+      this.sound.playPickup();
+      this.showToast(`🛟 구명튜브 획득! (${this.player.rafts}/${this.player.maxRafts}) 돌발 홍수 시 자동 전개됩니다.`);
     }
   }
 
@@ -417,9 +542,12 @@ class DesertSurvivalGame {
       }
     }
 
-    // 선인장 쿨다운
+    // 선인장 & 구명튜브 쿨다운
     for (const c of this.cacti) {
       if (c.cooldown > 0) c.cooldown = Math.max(0, c.cooldown - dt);
+    }
+    for (const lr of this.lifeRafts) {
+      if (lr.cooldown > 0) lr.cooldown = Math.max(0, lr.cooldown - dt);
     }
 
     // 모래늪 함정 체크
@@ -499,6 +627,13 @@ class DesertSurvivalGame {
     const vec = this.input.getVector();
     const moveMag = Math.hypot(vec.x, vec.y);
     const stormSlow = this.missions.stormState === 'active' && !this.player.inShade ? 0.72 : 1;
+    const floodActiveNow = this.missions.floodState === 'active';
+    const floodSlow =
+      floodActiveNow && !this.player.inHighGround
+        ? this.player.raftActive
+          ? 1.05
+          : 0.65
+        : 1;
     const sandSlow = inQuicksand ? 0.52 : 1;
 
     if (moveMag > 0.05) {
@@ -506,11 +641,22 @@ class DesertSurvivalGame {
       if (Math.abs(vec.x) > 0.12) {
         this.player.facing = vec.x >= 0 ? 1 : -1;
       }
-      const spd = this.player.speed * stormSlow * sandSlow;
+      const spd = this.player.speed * stormSlow * floodSlow * sandSlow;
       this.player.x += vec.x * spd * dt;
       this.player.y += vec.y * spd * dt;
       this.player.angle = Math.atan2(vec.y, vec.x);
+    } else {
+      this.player.isMoving = false;
+    }
 
+    // 돌발 홍수 급류 밀려남 (고지대 밖)
+    if (floodActiveNow && !this.player.inHighGround) {
+      const pushMult = this.player.raftActive ? 0.2 : 1;
+      this.player.x += 108 * pushMult * dt;
+      this.player.y += 34 * pushMult * dt;
+    }
+
+    if (moveMag > 0.05 || (floodActiveNow && !this.player.inHighGround)) {
       // 바위 충돌 밀어내기
       for (const r of this.rocks) {
         const dx = this.player.x - r.x;
@@ -527,20 +673,21 @@ class DesertSurvivalGame {
       this.player.x = Math.max(40, Math.min(WORLD_W - 40, this.player.x));
       this.player.y = Math.max(40, Math.min(WORLD_H - 40, this.player.y));
 
-      // 모래 위 발자국
-      this.stepAccum += spd * dt;
-      if (this.stepAccum >= 28) {
-        this.stepAccum = 0;
-        this.footprints.push({
-          x: this.player.x,
-          y: this.player.y,
-          angle: this.player.angle,
-          life: 4.0
-        });
-        if (this.footprints.length > 60) this.footprints.shift();
+      if (moveMag > 0.05 && !floodActiveNow) {
+        // 모래 위 발자국
+        const spd = this.player.speed * stormSlow * sandSlow;
+        this.stepAccum += spd * dt;
+        if (this.stepAccum >= 28) {
+          this.stepAccum = 0;
+          this.footprints.push({
+            x: this.player.x,
+            y: this.player.y,
+            angle: this.player.angle,
+            life: 4.0
+          });
+          if (this.footprints.length > 60) this.footprints.shift();
+        }
       }
-    } else {
-      this.player.isMoving = false;
     }
 
     for (let i = this.footprints.length - 1; i >= 0; i--) {
@@ -548,16 +695,23 @@ class DesertSurvivalGame {
       if (this.footprints[i].life <= 0) this.footprints.splice(i, 1);
     }
 
-    // 그늘 여부 판정
+    // 그늘 및 돌발 홍수 고지대 여부 판정
     let inShade = false;
+    let inHighGround = false;
     if (this.missions.shelterBuilt && Math.hypot(this.player.x - this.campSpot.x, this.player.y - this.campSpot.y) < this.campSpot.radius) {
       inShade = true;
     }
     for (const r of this.rocks) {
-      if (Math.hypot(this.player.x - r.x, this.player.y - r.y) < r.shadeRadius) {
+      const distR = Math.hypot(this.player.x - r.x, this.player.y - r.y);
+      if (distR < r.shadeRadius) {
         inShade = true;
-        break;
       }
+      if (distR < r.shadeRadius + 14) {
+        inHighGround = true;
+      }
+    }
+    if (Math.hypot(this.player.x - this.commTower.x, this.player.y - this.commTower.y) < 88) {
+      inHighGround = true;
     }
     for (const o of this.oases) {
       if (Math.hypot(this.player.x - o.x, this.player.y - o.y) < o.shadeRadius) {
@@ -566,37 +720,73 @@ class DesertSurvivalGame {
       }
     }
     this.player.inShade = inShade;
+    this.player.inHighGround = inHighGround;
 
-    // 모래폭풍 & 미션 타이머
+    // 자연재해(모래폭풍 / 돌발 홍수) & 미션 타이머
     const missionOutcome = this.missions.updateStorm(dt);
-    if (missionOutcome === 'storm_warning') {
+    if (missionOutcome === 'sandstorm_warning') {
       this.sound.playAlert();
-    } else if (missionOutcome === 'storm_active') {
+      this.showToast('🌪️ 모래폭풍 접근 중! 그늘막이나 바위 뒤로 대피하세요!', 2.8);
+    } else if (missionOutcome === 'sandstorm_active') {
       this.sound.playAlert();
+    } else if (missionOutcome === 'flood_warning') {
+      this.sound.playFloodAlert();
+      this.showToast('🌊 돌발 홍수 경보! 고지대 바위 위나 🛟구명튜브를 확보하세요!', 3.2);
+    } else if (missionOutcome === 'flood_active') {
+      this.sound.playFloodAlert();
+    } else if (missionOutcome === 'flood_calm') {
+      this.player.raftActive = false;
+      this.showToast('☀️ 돌발 홍수가 잦아들었습니다.', 2.2);
     } else if (missionOutcome === 'victory') {
       this._endGame(true);
       return;
     }
 
-    // 모래폭풍 강도 부드럽게 보간 + 바람 사운드 조절
+    const floodActive = this.missions.floodState === 'active';
+
+    // 돌발 홍수 회피 아이템(구명튜브) 자동 전개 규칙
+    if (floodActive && !inHighGround && !this.player.raftActive && this.player.rafts > 0) {
+      this.player.rafts -= 1;
+      this.player.raftActive = true;
+      this.sound.playEquipRaft();
+      this.showToast('🛟 구명튜브 자동 전개! 급류와 홍수 피해를 막아냅니다!', 2.8);
+    }
+
+    // 모래폭풍 & 돌발 홍수 강도 보간 + 웅장한 자연재해 사운드
     const targetStorm =
       this.missions.stormState === 'active'
         ? 1
         : this.missions.stormState === 'warning'
-        ? 0.25
+        ? 0.28
         : 0;
     this.stormIntensity += (targetStorm - this.stormIntensity) * Math.min(1, dt * 2.5);
     this.sound.setStormIntensity(this.stormIntensity);
 
+    const targetFlood =
+      this.missions.floodState === 'active'
+        ? 1
+        : this.missions.floodState === 'warning'
+        ? 0.24
+        : 0;
+    this.floodIntensity += (targetFlood - this.floodIntensity) * Math.min(1, dt * 2.5);
+    this.sound.setFloodIntensity(this.floodIntensity);
+
+    this.sound.setBgmDucking(this.stormIntensity > 0.35 || this.floodIntensity > 0.35);
+
     this.stormScrollX = (this.stormScrollX - (360 + this.stormIntensity * 420) * dt) % 512;
     this.stormScrollY = (this.stormScrollY + (95 + this.stormIntensity * 130) * dt) % 512;
+
+    this.floodScrollX = (this.floodScrollX + (260 + this.floodIntensity * 340) * dt) % 512;
+    this.floodScrollY = (this.floodScrollY + (82 + this.floodIntensity * 110) * dt) % 512;
 
     // 생존 게이지 계산
     const stormActive = this.missions.stormState === 'active';
     const waterDrain = (1.35 + (moveMag > 0.1 ? 0.65 : 0) + (stormActive && !inShade ? 1.4 : 0) + (inQuicksand ? 1.8 : 0)) * dt;
     this.player.water = Math.max(0, this.player.water - waterDrain);
 
-    if (inShade) {
+    if (floodActive && !inHighGround) {
+      this.player.heat = Math.max(10, this.player.heat - 16 * dt);
+    } else if (inShade) {
       this.player.heat = Math.max(10, this.player.heat - 11 * dt);
     } else {
       const heatGain = (2.8 + (stormActive ? 1.2 : 0)) * dt;
@@ -608,6 +798,7 @@ class DesertSurvivalGame {
     if (this.player.water <= 0) hpDelta -= 6.5;
     if (this.player.heat >= 95) hpDelta -= 5.5;
     if (stormActive && !inShade) hpDelta -= 4.2;
+    if (floodActive && !inHighGround && !this.player.raftActive) hpDelta -= 9.5;
     if (inQuicksand) hpDelta -= 3.5;
     if (hpDelta === 0 && this.player.water > 45 && this.player.heat < 65) {
       hpDelta += 2.2;
@@ -632,6 +823,19 @@ class DesertSurvivalGame {
     for (const d of this.ambientDust) {
       d.x = (d.x + d.vx * dt) % WORLD_W;
       d.y = (d.y + d.vy * dt) % WORLD_H;
+    }
+
+    // 돌발 홍수 빗줄기 업데이트
+    if (this.floodIntensity > 0.05) {
+      const rMult = 0.5 + this.floodIntensity * 0.9;
+      for (const r of this.rainDrops) {
+        r.x -= r.speed * 0.25 * rMult * dt;
+        r.y += r.speed * rMult * dt;
+        if (r.y > this.viewH + 40 || r.x < -40) {
+          r.x = Math.random() * (this.viewW + 160);
+          r.y = -30 - Math.random() * 80;
+        }
+      }
     }
 
     this._findNearbyTarget();
@@ -674,6 +878,9 @@ class DesertSurvivalGame {
     for (const c of this.cacti) {
       if (c.cooldown <= 0) check('cactus', c, c.x, c.y, 72, '선인장 채집');
     }
+    for (const lr of this.lifeRafts) {
+      if (lr.cooldown <= 0) check('lifeRaft', lr, lr.x, lr.y, 76, '구명튜브 줍기');
+    }
 
     this.nearbyTarget = best;
     if (best) {
@@ -702,6 +909,7 @@ class DesertSurvivalGame {
 
     this.ui.invWater.textContent = p.bottles;
     this.ui.btnWaterCount.textContent = p.bottles;
+    this.ui.invRaft.textContent = p.rafts;
     this.ui.invScrap.textContent = `${this.missions.scrapCollected}/${this.missions.scrapRequired}`;
     this.ui.invParts.textContent = `${this.missions.partsCollected}/${this.missions.partsRequired}`;
 
@@ -710,11 +918,13 @@ class DesertSurvivalGame {
     this.ui.surviveTimer.textContent = `${mins}:${secs}`;
 
     if (this.missions.stormState === 'warning') {
-      this.ui.alertBanner.classList.remove('hidden');
+      this.ui.alertBanner.classList.remove('hidden', 'flood');
+      this.ui.alertIcon.textContent = '🌪️';
       this.ui.alertText.textContent = '모래폭풍 접근 중! 그늘막이나 바위 뒤로 대피하세요!';
       this.ui.alertCountdown.textContent = `${Math.ceil(this.missions.stormTimer)}s`;
     } else if (this.missions.stormState === 'active') {
-      this.ui.alertBanner.classList.remove('hidden');
+      this.ui.alertBanner.classList.remove('hidden', 'flood');
+      this.ui.alertIcon.textContent = '🌪️';
       if (this.missions.stage === 5) {
         this.ui.alertText.textContent = '최종 모래폭풍! 그늘에서 구조 헬기를 기다리세요!';
         this.ui.alertCountdown.textContent = `${Math.ceil(this.missions.finalHoldTimer)}s`;
@@ -722,14 +932,32 @@ class DesertSurvivalGame {
         this.ui.alertText.textContent = '모래폭풍 강타 중! 그늘에 머무르세요!';
         this.ui.alertCountdown.textContent = `${Math.ceil(this.missions.stormTimer)}s`;
       }
+    } else if (this.missions.floodState === 'warning') {
+      this.ui.alertBanner.classList.remove('hidden');
+      this.ui.alertBanner.classList.add('flood');
+      this.ui.alertIcon.textContent = '🌊';
+      this.ui.alertText.textContent = '돌발 홍수 경보! 고지대 바위 위나 🛟구명튜브를 확보하세요!';
+      this.ui.alertCountdown.textContent = `${Math.ceil(this.missions.disasterTimer)}s`;
+    } else if (this.missions.floodState === 'active') {
+      this.ui.alertBanner.classList.remove('hidden');
+      this.ui.alertBanner.classList.add('flood');
+      this.ui.alertIcon.textContent = '🌊';
+      this.ui.alertText.textContent = this.player.raftActive
+        ? '돌발 홍수 발생! 🛟 구명튜브로 안전하게 버티는 중!'
+        : this.player.inHighGround
+        ? '돌발 홍수 발생! 고지대 안전 구역에 대피 중!'
+        : '돌발 홍수 급류! 고지대 바위로 대피하세요!';
+      this.ui.alertCountdown.textContent = `${Math.ceil(this.missions.disasterTimer)}s`;
     } else {
       this.ui.alertBanner.classList.add('hidden');
+      this.ui.alertBanner.classList.remove('flood');
     }
   }
 
   _endGame(victory) {
     this.state = 'ended';
     this.sound.setStormIntensity(0);
+    this.sound.setFloodIntensity(0);
     this.sound.setBgmDucking(true);
     if (victory) {
       this.sound.playVictory();
@@ -769,13 +997,21 @@ class DesertSurvivalGame {
     const vw = this.viewW;
     const vh = this.viewH;
 
-    // 모래폭풍 강타 시 미세한 화면 흔들림
+    // 모래폭풍 또는 돌발 홍수 강타 시 미세한 화면 흔들림
     let shakeX = 0;
     let shakeY = 0;
-    if (this.state === 'playing' && this.stormIntensity > 0.4 && !this.player.inShade) {
-      const mag = (this.stormIntensity - 0.4) * 5;
-      shakeX = (Math.random() - 0.5) * mag;
-      shakeY = (Math.random() - 0.5) * mag;
+    if (this.state === 'playing') {
+      let mag = 0;
+      if (this.stormIntensity > 0.4 && !this.player.inShade) {
+        mag = Math.max(mag, (this.stormIntensity - 0.4) * 5);
+      }
+      if (this.floodIntensity > 0.45 && !this.player.inHighGround && !this.player.raftActive) {
+        mag = Math.max(mag, (this.floodIntensity - 0.45) * 6.5);
+      }
+      if (mag > 0) {
+        shakeX = (Math.random() - 0.5) * mag;
+        shakeY = (Math.random() - 0.5) * mag;
+      }
     }
 
     const camX = Math.max(0, Math.min(WORLD_W - vw, this.player.x - vw / 2)) + shakeX;
@@ -810,9 +1046,21 @@ class DesertSurvivalGame {
       ctx.restore();
     }
 
-    // 4. 그늘 영역 및 설치 가이드 (바닥 레이어)
+    // 3.5. 돌발 홍수 실사형 급류 수면 (지면 위, 바위/오브젝트 아래 레이어)
+    if (this.floodIntensity > 0.02) {
+      this._drawFlashFloodLayer(ctx, camX, camY, vw, vh);
+    }
+
+    // 4. 그늘 / 고지대 안전 영역 및 설치 가이드 (바닥 레이어)
+    const showHighGround = this.missions.floodState !== 'calm';
     for (const r of this.rocks) {
       this._drawShadeZone(ctx, r.x, r.y, r.shadeRadius);
+      if (showHighGround) {
+        this._drawHighlightRing(ctx, r.x, r.y, r.shadeRadius + 10, '#38bdf8');
+      }
+    }
+    if (showHighGround) {
+      this._drawHighlightRing(ctx, this.commTower.x, this.commTower.y, 86, '#38bdf8');
     }
     if (this.missions.shelterBuilt) {
       this._drawShadeZone(ctx, this.campSpot.x, this.campSpot.y, this.campSpot.radius);
@@ -868,6 +1116,27 @@ class DesertSurvivalGame {
           ctx.save();
           if (c.cooldown > 0) ctx.globalAlpha = 0.5;
           this._drawSpriteWithShadow(ctx, this.assets.cactus, c.x, c.y - 16, c.size, c.size, true);
+          ctx.restore();
+        }
+      });
+    }
+
+    for (const lr of this.lifeRafts) {
+      if (lr.cooldown > 0) continue;
+      renderQueue.push({
+        y: lr.y,
+        draw: () => {
+          this._drawHighlightRing(ctx, lr.x, lr.y, 40, '#fb923c');
+          this._drawSpriteWithShadow(ctx, this.assets.liferaft, lr.x, lr.y - 10, lr.size, lr.size, true);
+          ctx.save();
+          ctx.fillStyle = 'rgba(15, 10, 5, 0.8)';
+          ctx.beginPath();
+          ctx.roundRect(lr.x - 42, lr.y - 54, 84, 20, 10);
+          ctx.fill();
+          ctx.fillStyle = '#fdba74';
+          ctx.font = 'bold 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('🛟 구명튜브', lr.x, lr.y - 40);
           ctx.restore();
         }
       });
@@ -1001,6 +1270,66 @@ class DesertSurvivalGame {
     }
   }
 
+  _drawFlashFloodLayer(ctx, camX, camY, vw, vh) {
+    const fi = this.floodIntensity;
+    const tile = 512;
+
+    // 1) 젖은 모래 바닥 어두워짐
+    ctx.fillStyle = `rgba(28, 24, 18, ${0.32 * fi})`;
+    ctx.fillRect(camX, camY, vw, vh);
+
+    // 2) 실사형 흙탕물 급류 텍스처 타일링
+    if (this.floodWaterTex) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.84, fi * 0.86);
+      const startX = Math.floor(camX / tile) * tile + ((this.floodScrollX % tile) + tile) % tile - tile;
+      const startY = Math.floor(camY / tile) * tile + ((this.floodScrollY % tile) + tile) % tile - tile;
+      for (let y = startY; y < camY + vh + tile; y += tile) {
+        for (let x = startX; x < camX + vw + tile; x += tile) {
+          ctx.drawImage(this.floodWaterTex, x, y, tile, tile);
+        }
+      }
+      ctx.restore();
+    }
+
+    // 3) 빠르게 흐르는 하얀 물거품 & 포말 레이어
+    if (this.floodFoamTex) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.75, fi * 0.72);
+      const fx = ((this.floodScrollX * 1.45) % tile + tile) % tile;
+      const fy = ((this.floodScrollY * 1.35) % tile + tile) % tile;
+      const startX = Math.floor(camX / tile) * tile + fx - tile;
+      const startY = Math.floor(camY / tile) * tile + fy - tile;
+      for (let y = startY; y < camY + vh + tile; y += tile) {
+        for (let x = startX; x < camX + vw + tile; x += tile) {
+          ctx.drawImage(this.floodFoamTex, x, y, tile, tile);
+        }
+      }
+      ctx.restore();
+    }
+
+    // 4) 고지대 바위 & 통신탑 주변에 부딪히는 하얀 물보라(포말) 고리
+    const obstacles = [...this.rocks.map((r) => ({ x: r.x, y: r.y, rad: 56 })), { x: this.commTower.x, y: this.commTower.y, rad: 64 }];
+    for (const ob of obstacles) {
+      const pulse = 1 + Math.sin(this.elapsedTime * 7 + ob.x) * 0.06;
+      ctx.save();
+      ctx.translate(ob.x, ob.y + 8);
+      ctx.scale(1, 0.72);
+      ctx.strokeStyle = `rgba(235, 248, 255, ${0.42 * fi})`;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, ob.rad * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(186, 230, 253, ${0.28 * fi})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(10, 4, (ob.rad + 14) * pulse, -0.8, 1.1);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   _drawShadeZone(ctx, x, y, radius) {
     ctx.save();
     ctx.translate(x + 14, y + 12);
@@ -1051,13 +1380,41 @@ class DesertSurvivalGame {
 
   _drawPlayer(ctx) {
     const p = this.player;
-    const bob = p.isMoving ? Math.abs(Math.sin(this.elapsedTime * 14)) * 4 : 0;
+    const inFloodWater = this.floodIntensity > 0.35 && !p.inHighGround;
+    const bob = p.raftActive
+      ? Math.sin(this.elapsedTime * 6) * 3.5
+      : p.isMoving
+      ? Math.abs(Math.sin(this.elapsedTime * 14)) * 4
+      : 0;
 
     ctx.save();
     ctx.translate(p.x, p.y);
 
+    // 홍수 물속 파문
+    if (inFloodWater) {
+      const rippleR = 32 + ((this.elapsedTime * 26) % 18);
+      const rippleAlpha = Math.max(0, 1 - ((rippleR - 32) / 18)) * 0.55 * this.floodIntensity;
+      ctx.save();
+      ctx.scale(1, 0.72);
+      ctx.strokeStyle = `rgba(224, 242, 254, ${rippleAlpha})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 8, rippleR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // 발밑 타원형 보호/모래늪 링
-    if (p.inShade) {
+    if (p.raftActive) {
+      ctx.save();
+      ctx.scale(1, 0.72);
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.9)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 6, 40, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (p.inShade) {
       ctx.save();
       ctx.scale(1, 0.72);
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
@@ -1082,6 +1439,14 @@ class DesertSurvivalGame {
     ctx.beginPath();
     ctx.ellipse(4, 12, 22, 11, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // 구명튜브 전개 시 플레이어 아래에 실사형 구명튜브 렌더링
+    if (p.raftActive && this.assets.liferaft) {
+      ctx.save();
+      ctx.translate(0, 2 - bob * 0.6);
+      ctx.drawImage(this.assets.liferaft, -44, -44, 88, 88);
+      ctx.restore();
+    }
 
     // 쿼터뷰 캐릭터 (좌우 반전 + 걷기 바운스)
     ctx.translate(0, -18 - bob);
@@ -1205,6 +1570,34 @@ class DesertSurvivalGame {
       ctx.globalAlpha = 1;
     }
 
+    // 돌발 홍수 폭우 & 대기 분위기 오버레이
+    if (this.floodIntensity > 0.02) {
+      const fi = this.floodIntensity;
+
+      // 흐린 폭풍우 하늘빛 필터
+      ctx.fillStyle = `rgba(14, 34, 48, ${0.26 * fi})`;
+      ctx.fillRect(0, 0, vw, vh);
+
+      // 가장자리 물보라/비네팅
+      const floodVig = ctx.createRadialGradient(vw / 2, vh / 2, vw * 0.22, vw / 2, vh / 2, vw * 0.78);
+      floodVig.addColorStop(0, 'rgba(12, 74, 110, 0)');
+      floodVig.addColorStop(1, `rgba(8, 47, 73, ${0.46 * fi})`);
+      ctx.fillStyle = floodVig;
+      ctx.fillRect(0, 0, vw, vh);
+
+      // 폭우 빗줄기
+      ctx.strokeStyle = 'rgba(210, 238, 255, 0.65)';
+      ctx.lineWidth = 1.4;
+      for (const r of this.rainDrops) {
+        ctx.globalAlpha = r.alpha * fi;
+        ctx.beginPath();
+        ctx.moveTo(r.x, r.y);
+        ctx.lineTo(r.x - r.len * 0.25, r.y + r.len);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
     // 뱀 물림 등 피격 플래시
     if (this.damageFlash > 0) {
       ctx.fillStyle = `rgba(220, 38, 38, ${this.damageFlash * 0.35})`;
@@ -1251,6 +1644,16 @@ class DesertSurvivalGame {
       mctx.beginPath();
       mctx.arc(s.x * sx, s.y * sy, 2.5, 0, Math.PI * 2);
       mctx.fill();
+    }
+
+    // 구명튜브 아이템
+    mctx.fillStyle = '#fb923c';
+    for (const lr of this.lifeRafts) {
+      if (lr.cooldown <= 0) {
+        mctx.beginPath();
+        mctx.arc(lr.x * sx, lr.y * sy, 3, 0, Math.PI * 2);
+        mctx.fill();
+      }
     }
 
     // 통신탑

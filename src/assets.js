@@ -139,6 +139,109 @@ function cutoutWhiteBackground(img) {
   return canvas;
 }
 
+function createLifeRaftSprite() {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const cx = size / 2;
+  const cy = size / 2;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1, 0.82);
+
+  // 외부 고무 튜브 (실사 3D 그라디언트 + 빛 반사)
+  const outerR = 86;
+  const innerR = 44;
+
+  // 기본 입체 튜브 몸체
+  const bodyGrad = ctx.createRadialGradient(-18, -22, innerR * 0.6, 0, 0, outerR + 10);
+  bodyGrad.addColorStop(0, '#fb923c');
+  bodyGrad.addColorStop(0.55, '#ea580c');
+  bodyGrad.addColorStop(0.85, '#c2410c');
+  bodyGrad.addColorStop(1, '#7c2d12');
+
+  ctx.beginPath();
+  ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+  ctx.arc(0, 0, innerR, 0, Math.PI * 2, true);
+  ctx.fillStyle = bodyGrad;
+  ctx.fill();
+
+  // 상단 하이라이트 림 (광택감)
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, outerR - 4, 0, Math.PI * 2);
+  ctx.arc(0, 0, innerR + 4, 0, Math.PI * 2, true);
+  ctx.clip();
+
+  const gloss = ctx.createLinearGradient(-outerR, -outerR, outerR * 0.5, outerR * 0.5);
+  gloss.addColorStop(0, 'rgba(255, 245, 220, 0.48)');
+  gloss.addColorStop(0.35, 'rgba(255, 220, 180, 0.12)');
+  gloss.addColorStop(0.7, 'rgba(0, 0, 0, 0)');
+  gloss.addColorStop(1, 'rgba(40, 12, 0, 0.45)');
+  ctx.fillStyle = gloss;
+  ctx.fillRect(-outerR, -outerR, outerR * 2, outerR * 2);
+  ctx.restore();
+
+  // SOLAS 고휘도 반사 안전 띠 (4방향)
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + Math.PI / 4;
+    ctx.save();
+    ctx.rotate(a);
+    const stripeGrad = ctx.createLinearGradient(innerR, -12, outerR, 12);
+    stripeGrad.addColorStop(0, '#fef08a');
+    stripeGrad.addColorStop(0.5, '#facc15');
+    stripeGrad.addColorStop(1, '#ca8a04');
+    ctx.fillStyle = stripeGrad;
+    ctx.beginPath();
+    ctx.roundRect(innerR + 2, -11, outerR - innerR - 4, 22, 5);
+    ctx.fill();
+
+    // 중앙 은색 반사 테이프
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+    ctx.fillRect(innerR + 10, -5, outerR - innerR - 20, 10);
+    ctx.restore();
+  }
+
+  // 외곽 테두리 및 내부 림 음영
+  ctx.strokeStyle = 'rgba(67, 20, 7, 0.65)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255, 237, 213, 0.4)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, innerR + 1, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 구조용 로프 (밧줄)
+  ctx.strokeStyle = '#e7e5e4';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([12, 6]);
+  ctx.beginPath();
+  ctx.arc(0, 0, outerR + 6, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 로프 고정 고리 4개
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const rx = Math.cos(a) * (outerR + 3);
+    const ry = Math.sin(a) * (outerR + 3);
+    ctx.fillStyle = '#1c1917';
+    ctx.beginPath();
+    ctx.arc(rx, ry, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+  return c;
+}
+
 export async function loadAssets() {
   const entries = Object.entries(ASSET_MANIFEST);
   const loaded = {};
@@ -162,5 +265,6 @@ export async function loadAssets() {
     )
   );
 
+  loaded.liferaft = createLifeRaftSprite();
   return loaded;
 }

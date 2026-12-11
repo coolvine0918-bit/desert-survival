@@ -1,5 +1,5 @@
 /**
- * 사막 생존 작전 미션 & 모래폭풍 이벤트 관리자
+ * 사막 생존 작전 미션 & 자연재해(모래폭풍 / 돌발 홍수) 이벤트 관리자
  */
 export class MissionManager {
   constructor() {
@@ -16,15 +16,30 @@ export class MissionManager {
     this.shelterBuilt = false;
     this.finalHoldTimer = 30;
 
-    // 주기적 모래폭풍 타이머
-    this.stormState = 'calm'; // 'calm' | 'warning' | 'active'
-    this.stormTimer = 42;
+    // 주기적 자연재해 타이머 (돌발 홍수와 모래폭풍이 번갈아 발생)
+    this.disasterState = 'calm'; // 'calm' | 'warning' | 'active'
+    this.disasterType = 'flood'; // 'flood' | 'sandstorm'
+    this.disasterTimer = 24;
+  }
+
+  // 하위 호환용 getter
+  get stormState() {
+    return this.disasterType === 'sandstorm' ? this.disasterState : 'calm';
+  }
+
+  get floodState() {
+    return this.disasterType === 'flood' ? this.disasterState : 'calm';
+  }
+
+  get stormTimer() {
+    return this.disasterTimer;
   }
 
   updateStorm(dt) {
     // 최종 버티기 단계에서는 상시 모래폭풍
     if (this.stage === 5) {
-      this.stormState = 'active';
+      this.disasterType = 'sandstorm';
+      this.disasterState = 'active';
       this.finalHoldTimer = Math.max(0, this.finalHoldTimer - dt);
       if (this.finalHoldTimer <= 0) {
         this.stage = 6;
@@ -33,19 +48,21 @@ export class MissionManager {
       return null;
     }
 
-    this.stormTimer -= dt;
-    if (this.stormState === 'calm' && this.stormTimer <= 0) {
-      this.stormState = 'warning';
-      this.stormTimer = 10;
-      return 'storm_warning';
-    } else if (this.stormState === 'warning' && this.stormTimer <= 0) {
-      this.stormState = 'active';
-      this.stormTimer = 12;
-      return 'storm_active';
-    } else if (this.stormState === 'active' && this.stormTimer <= 0) {
-      this.stormState = 'calm';
-      this.stormTimer = 48;
-      return 'storm_calm';
+    this.disasterTimer -= dt;
+    if (this.disasterState === 'calm' && this.disasterTimer <= 0) {
+      this.disasterState = 'warning';
+      this.disasterTimer = 9;
+      return `${this.disasterType}_warning`;
+    } else if (this.disasterState === 'warning' && this.disasterTimer <= 0) {
+      this.disasterState = 'active';
+      this.disasterTimer = 13;
+      return `${this.disasterType}_active`;
+    } else if (this.disasterState === 'active' && this.disasterTimer <= 0) {
+      const finishedType = this.disasterType;
+      this.disasterState = 'calm';
+      this.disasterType = finishedType === 'flood' ? 'sandstorm' : 'flood';
+      this.disasterTimer = 30;
+      return `${finishedType}_calm`;
     }
     return null;
   }
