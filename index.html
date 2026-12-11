@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>사막 생존 작전 : Desert Signal</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- 상단 HUD -->
+    <header id="hud-top">
+      <div class="stats-panel">
+        <div class="stat-item">
+          <div class="stat-label">
+            <span class="stat-icon">❤️</span>
+            <span>체력</span>
+            <span id="hp-val" class="stat-num">100</span>
+          </div>
+          <div class="bar-track"><div id="hp-bar" class="bar-fill hp"></div></div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">
+            <span class="stat-icon">💧</span>
+            <span>수분</span>
+            <span id="water-val" class="stat-num">100</span>
+          </div>
+          <div class="bar-track"><div id="water-bar" class="bar-fill water"></div></div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">
+            <span class="stat-icon">☀️</span>
+            <span>열기</span>
+            <span id="heat-val" class="stat-num">20</span>
+          </div>
+          <div class="bar-track"><div id="heat-bar" class="bar-fill heat"></div></div>
+        </div>
+      </div>
+
+      <div class="mission-panel">
+        <div class="mission-badge" id="mission-stage">MISSION 1</div>
+        <div class="mission-text" id="mission-desc">그늘막 재료를 모아 캠프에 설치하세요 (0/2)</div>
+        <div class="inventory-row">
+          <span class="inv-chip" id="inv-water">🥤 물통: <b>1</b></span>
+          <span class="inv-chip" id="inv-scrap">🔩 재료: <b>0</b></span>
+          <span class="inv-chip" id="inv-parts">📡 부품: <b>0/3</b></span>
+        </div>
+      </div>
+
+      <div class="right-top-panel">
+        <div class="timer-box">
+          <div class="timer-label">생존 시간</div>
+          <div id="survive-timer" class="timer-val">00:00</div>
+        </div>
+        <button id="btn-pause" class="icon-btn" aria-label="일시정지">⏸️</button>
+      </div>
+    </header>
+
+    <!-- 모래폭풍 / 이벤트 경보 배너 -->
+    <div id="alert-banner" class="hidden">
+      <span id="alert-icon">🌪️</span>
+      <span id="alert-text">모래폭풍 접근 중! 그늘막이나 바위 뒤로 대피하세요!</span>
+      <span id="alert-countdown">10s</span>
+    </div>
+
+    <!-- 상호작용 힌트 토스트 -->
+    <div id="toast-msg" class="hidden"></div>
+
+    <!-- 미니맵 (우측 상단 아래) -->
+    <canvas id="minimap-canvas" width="130" height="130"></canvas>
+
+    <!-- 태블릿 터치 컨트롤 -->
+    <div id="touch-controls">
+      <div id="joystick-zone">
+        <div id="joystick-base">
+          <div id="joystick-knob"></div>
+        </div>
+      </div>
+
+      <div id="action-buttons">
+        <button id="btn-drink" class="action-btn secondary" type="button">
+          <span class="btn-emoji">🥤</span>
+          <span class="btn-text">물 마시기</span>
+          <span class="btn-badge" id="btn-water-count">1</span>
+        </button>
+        <button id="btn-interact" class="action-btn primary" type="button">
+          <span class="btn-emoji">✋</span>
+          <span class="btn-text" id="interact-label">탐색 / 채집</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 시작 / 결과 / 일시정지 오버레이 -->
+    <div id="overlay-screen" class="overlay">
+      <div class="overlay-card" id="start-card">
+        <div class="tag">2D REALISTIC SURVIVAL</div>
+        <h1>사막 생존 작전</h1>
+        <p class="subtitle">작열하는 사막에서 수분과 체온을 관리하며<br />3개의 통신 부품을 모아 구조 신호를 보내세요!</p>
+        <div class="guide-grid">
+          <div class="guide-item"><span>🕹️</span><b>이동</b><small>왼쪽 조이스틱 (또는 WASD)</small></div>
+          <div class="guide-item"><span>✋</span><b>채집/설치</b><small>오른쪽 버튼 (또는 Space/E)</small></div>
+          <div class="guide-item"><span>⛺</span><b>그늘 대피</b><small>열기 상승 &amp; 모래폭풍 회피</small></div>
+          <div class="guide-item"><span>💧</span><b>오아시스</b><small>물통을 채워 수분 유지</small></div>
+        </div>
+        <button id="btn-start" class="cta-btn">생존 시작하기</button>
+      </div>
+
+      <div class="overlay-card hidden" id="end-card">
+        <div class="tag" id="end-tag">MISSION COMPLETE</div>
+        <h1 id="end-title">구조 성공!</h1>
+        <p class="subtitle" id="end-desc">거센 모래폭풍을 이겨내고 무사히 구조되었습니다.</p>
+        <div class="result-stats" id="end-stats"></div>
+        <button id="btn-restart" class="cta-btn">다시 도전하기</button>
+      </div>
+
+      <div class="overlay-card hidden" id="pause-card">
+        <h1>일시 정지</h1>
+        <p class="subtitle">잠시 숨을 고르고 사막을 살피세요.</p>
+        <div class="pause-actions">
+          <button id="btn-resume" class="cta-btn">계속하기</button>
+          <button id="btn-quit" class="cta-btn outline">처음으로</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 세로 모드 안내 (태블릿 가로 모드 권장) -->
+    <div id="rotate-notice">
+      <div class="rotate-box">
+        <div class="rotate-icon">📱↻</div>
+        <h2>가로 모드로 돌려주세요</h2>
+        <p>태블릿을 가로로 눕히면 훨씬 쾌적하게 플레이할 수 있습니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/game.js"></script>
+</body>
+</html>

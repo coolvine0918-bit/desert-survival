@@ -1,0 +1,131 @@
+/**
+ * 태블릿 멀티터치 가상 조이스틱 + 키보드(WASD/방향키) 통합 입력 관리자
+ */
+export class InputManager {
+  constructor({ joystickZone, joystickBase, joystickKnob, onInteract, onDrink }) {
+    this.zone = joystickZone;
+    this.base = joystickBase;
+    this.knob = joystickKnob;
+    this.onInteract = onInteract;
+    this.onDrink = onDrink;
+
+    this.moveX = 0;
+    this.moveY = 0;
+    this.keys = new Set();
+
+    this.activeTouchId = null;
+    this.mouseDragging = false;
+    this.maxRadius = 44;
+
+    this._bindEvents();
+  }
+
+  _bindEvents() {
+    // 키보드 지원 (PC/크롬북 테스트 겸용)
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      this.keys.add(k);
+      if (k === ' ' || k === 'e') {
+        e.preventDefault();
+        this.onInteract?.();
+      } else if (k === 'q' || k === '1') {
+        this.onDrink?.();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.key.toLowerCase());
+    });
+
+    // 멀티터치 가상 조이스틱
+    this.zone.addEventListener('touchstart', (e) => {
+      if (this.activeTouchId !== null) return;
+      const touch = e.changedTouches[0];
+      this.activeTouchId = touch.identifier;
+      this._updateJoystickFromPoint(touch.clientX, touch.clientY);
+      e.preventDefault();
+    }, { passive: false });
+
+    window.addEventListener('touchmove', (e) => {
+      if (this.activeTouchId === null) return;
+      for (const touch of e.changedTouches) {
+        if (touch.identifier === this.activeTouchId) {
+          this._updateJoystickFromPoint(touch.clientX, touch.clientY);
+          break;
+        }
+      }
+    }, { passive: false });
+
+    const endTouch = (e) => {
+      if (this.activeTouchId === null) return;
+      for (const touch of e.changedTouches) {
+        if (touch.identifier === this.activeTouchId) {
+          this._resetJoystick();
+          break;
+        }
+      }
+    };
+    window.addEventListener('touchend', endTouch);
+    window.addEventListener('touchcancel', endTouch);
+
+    // 마우스/스타일러스 드래그 지원
+    this.zone.addEventListener('mousedown', (e) => {
+      this.mouseDragging = true;
+      this._updateJoystickFromPoint(e.clientX, e.clientY);
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (this.mouseDragging) {
+        this._updateJoystickFromPoint(e.clientX, e.clientY);
+      }
+    });
+    window.addEventListener('mouseup', () => {
+      if (this.mouseDragging) {
+        this.mouseDragging = false;
+        this._resetJoystick();
+      }
+    });
+  }
+
+  _updateJoystickFromPoint(clientX, clientY) {
+    const rect = this.base.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist > this.maxRadius) {
+      dx = (dx / dist) * this.maxRadius;
+      dy = (dy / dist) * this.maxRadius;
+    }
+
+    this.knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    this.moveX = dx / this.maxRadius;
+    this.moveY = dy / this.maxRadius;
+  }
+
+  _resetJoystick() {
+    this.activeTouchId = null;
+    this.moveX = 0;
+    this.moveY = 0;
+    this.knob.style.transform = 'translate(0px, 0px)';
+  }
+
+  getVector() {
+    let vx = this.moveX;
+    let vy = this.moveY;
+
+    if (this.keys.has('w') || this.keys.has('arrowup')) vy -= 1;
+    if (this.keys.has('s') || this.keys.has('arrowdown')) vy += 1;
+    if (this.keys.has('a') || this.keys.has('arrowleft')) vx -= 1;
+    if (this.keys.has('d') || this.keys.has('arrowright')) vx += 1;
+
+    const len = Math.hypot(vx, vy);
+    if (len > 1) {
+      vx /= len;
+      vy /= len;
+    }
+    return { x: vx, y: vy };
+  }
+}
