@@ -37,12 +37,15 @@ export class MissionManager {
     if (this.stormState === 'calm' && this.stormTimer <= 0) {
       this.stormState = 'warning';
       this.stormTimer = 10;
+      return 'storm_warning';
     } else if (this.stormState === 'warning' && this.stormTimer <= 0) {
       this.stormState = 'active';
       this.stormTimer = 12;
+      return 'storm_active';
     } else if (this.stormState === 'active' && this.stormTimer <= 0) {
       this.stormState = 'calm';
       this.stormTimer = 48;
+      return 'storm_calm';
     }
     return null;
   }
@@ -85,7 +88,7 @@ export class MissionManager {
       case 2:
         return {
           badge: 'MISSION 1-2',
-          text: '캠프 중앙(노란 깃발)에 그늘막을 설치하세요!'
+          text: '캠프 중앙(점선 구역)에 그늘막을 설치하세요!'
         };
       case 3:
         return {

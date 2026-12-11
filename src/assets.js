@@ -9,7 +9,9 @@ const ASSET_MANIFEST = {
   shelter: { src: 'assets/shelter.jpg', cutout: true },
   commTower: { src: 'assets/comm-tower.jpg', cutout: true },
   cactus: { src: 'assets/cactus.jpg', cutout: true },
-  crate: { src: 'assets/crate.jpg', cutout: true }
+  crate: { src: 'assets/crate.jpg', cutout: true },
+  snake: { src: 'assets/snake.jpg', cutout: true },
+  quicksand: { src: 'assets/quicksand.jpg', cutout: true }
 };
 
 function isNearWhite(r, g, b, threshold = 220, maxDiff = 34) {
@@ -110,12 +112,14 @@ function cutoutWhiteBackground(img) {
     }
   }
 
-  // 3) 경계선 안티앨리어싱(흰 테두리 완화)
+  // 3) 경계선 안티앨리어싱 + 사막 햇빛 색감 보정(현장감 통일)
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const idx = y * w + x;
       if (visited[idx]) continue;
       const p = idx * 4;
+      if (data[p + 3] === 0) continue;
+
       if (isNearWhite(data[p], data[p + 1], data[p + 2], 195, 38)) {
         const hasTransparentNeighbor =
           visited[idx - 1] || visited[idx + 1] || visited[idx - w] || visited[idx + w];
@@ -123,6 +127,11 @@ function cutoutWhiteBackground(img) {
           data[p + 3] = 75;
         }
       }
+
+      // 따뜻한 사막 직사광선 색온도 보정
+      data[p] = Math.min(255, data[p] * 1.05);
+      data[p + 1] = Math.min(255, data[p + 1] * 1.01);
+      data[p + 2] = Math.max(0, data[p + 2] * 0.91);
     }
   }
 
