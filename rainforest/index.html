@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>열대우림 생존 작전 : Green Hell</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- 화면 가장자리 위험 비네트 (감염/저체력/스콜) -->
+    <div id="danger-vignette"></div>
+
+    <!-- 상단 HUD -->
+    <header id="hud-top">
+      <div class="stats-panel">
+        <div class="stat-item">
+          <div class="stat-label">
+            <span class="stat-icon">❤️</span>
+            <span>체력</span>
+            <span id="hp-val" class="stat-num">100</span>
+          </div>
+          <div class="bar-track"><div id="hp-bar" class="bar-fill hp"></div></div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">
+            <span class="stat-icon">🍌</span>
+            <span>에너지</span>
+            <span id="energy-val" class="stat-num">100</span>
+          </div>
+          <div class="bar-track"><div id="energy-bar" class="bar-fill energy"></div></div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">
+            <span class="stat-icon">🦠</span>
+            <span>감염·습기</span>
+            <span id="infection-val" class="stat-num">10</span>
+          </div>
+          <div class="bar-track"><div id="infection-bar" class="bar-fill infection"></div></div>
+        </div>
+      </div>
+
+      <div class="mission-panel">
+        <div class="mission-badge" id="mission-stage">MISSION 1</div>
+        <div class="mission-text" id="mission-desc">대나무·야자잎 재료를 모으세요 (0/5)</div>
+        <div class="inventory-row">
+          <span class="inv-chip" id="inv-fruit">🍌 과일: <b>1</b></span>
+          <span class="inv-chip" id="inv-herb">🌿 약초: <b>1</b></span>
+          <span class="inv-chip" id="inv-wood">🪵 재료: <b>0</b></span>
+          <span class="inv-chip" id="inv-parts">🛶 뗏목부품: <b>0/5</b></span>
+        </div>
+      </div>
+
+      <div class="right-top-panel">
+        <div class="timer-box">
+          <div class="timer-label">생존 시간</div>
+          <div id="survive-timer" class="timer-val">00:00</div>
+        </div>
+        <button id="btn-sound" class="icon-btn" aria-label="소리 켜기/끄기">🔊</button>
+        <button id="btn-pause" class="icon-btn" aria-label="일시정지">⏸️</button>
+      </div>
+    </header>
+
+    <!-- 스콜 / 독충 떼 경보 배너 -->
+    <div id="alert-banner" class="hidden">
+      <span id="alert-icon">⛈️</span>
+      <span id="alert-text">열대 스콜 접근 중! 고상 쉼터 안으로 대피하세요!</span>
+      <span id="alert-countdown">9s</span>
+    </div>
+
+    <!-- 상호작용 힌트 토스트 -->
+    <div id="toast-msg" class="hidden"></div>
+
+    <!-- 미니맵 -->
+    <canvas id="minimap-canvas" width="136" height="136"></canvas>
+
+    <!-- 태블릿/모바일 터치 컨트롤 -->
+    <div id="touch-controls">
+      <div id="joystick-zone">
+        <div id="joystick-base">
+          <div id="joystick-knob"></div>
+        </div>
+      </div>
+
+      <div id="action-buttons">
+        <button id="btn-dash" class="action-btn dash-btn" type="button">
+          <span class="btn-emoji">⚡</span>
+          <span class="btn-text">질주</span>
+        </button>
+        <button id="btn-eat" class="action-btn secondary" type="button">
+          <span class="btn-emoji">🍌</span>
+          <span class="btn-text">과일 섭취</span>
+          <span class="btn-badge" id="btn-fruit-count">1</span>
+        </button>
+        <button id="btn-herb" class="action-btn herb-btn" type="button">
+          <span class="btn-emoji">🌿</span>
+          <span class="btn-text">약초 치료</span>
+          <span class="btn-badge" id="btn-herb-count">1</span>
+        </button>
+        <button id="btn-interact" class="action-btn primary" type="button">
+          <span class="btn-emoji">✋</span>
+          <span class="btn-text" id="interact-label">탐색 / 채집</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 시작 / 결과 / 일시정지 극적 실사 오버레이 -->
+    <div id="overlay-screen" class="overlay">
+      <!-- 시작 화면 -->
+      <div id="start-card" class="overlay-card cinematic-card">
+        <div class="hero-media" style="background-image: url('assets/ui-hero.jpg');">
+          <div class="hero-scrim"></div>
+          <div class="hero-top-bar">
+            <a href="../" class="portal-back-link">← 시리즈 로비</a>
+            <div class="badge-tag">EPISODE 02 · RAINFOREST</div>
+          </div>
+          <div class="hero-title-block">
+            <h1>열대우림 생존 작전</h1>
+            <p class="subtitle">
+              기습 스콜과 독충 떼, 늪지대와 재규어가 도사리는 극한의 정글.<br />
+              고상 쉼터를 세우고 탈출용 뗏목을 완성해 강을 빠져나가세요.
+            </p>
+          </div>
+        </div>
+
+        <div class="cinematic-body">
+          <div class="guide-grid">
+            <div class="guide-item">
+              <strong>🕹️ 이동 · 조작</strong>
+              <span>좌측 조이스틱 / WASD · <b>Space/E</b> 채집 · <b>Q</b> 과일 · <b>R</b> 약초</span>
+            </div>
+            <div class="guide-item">
+              <strong>⛈️ 열대 스콜</strong>
+              <span>폭우 시 시야가 어두워지고 습기 급증 → <b>고상 쉼터</b>로 대피</span>
+            </div>
+            <div class="guide-item">
+              <strong>🦟 독충 떼 · 🐆 재규어</strong>
+              <span>독충 경보 시 <b>모닥불(쉼터)</b> 대피 · <b>약초(R)</b>로 감염 치료</span>
+            </div>
+            <div class="guide-item">
+              <strong>🛶 탈출 목표</strong>
+              <span>재료 5개·부품 5종(퀴즈 10문항) 회수 → 선착장 조립 후 30초 버티기</span>
+            </div>
+          </div>
+
+          <div class="student-input-row" style="display:flex; align-items:center; justify-content:center; gap:8px;">
+            <label for="student-name-input" style="font-size:13px; font-weight:700; color:#a7f3d0;">🎓 학번·이름</label>
+            <input id="student-name-input" type="text" maxlength="24" placeholder="예: 10315 홍길동" autocomplete="off" style="padding:8px 12px; border-radius:10px; border:1px solid rgba(74,222,128,0.4); background:rgba(0,0,0,0.35); color:#fff; font-size:14px; font-weight:700; width:200px;" />
+          </div>
+
+          <button id="btn-start" class="start-btn">정글 작전 투입</button>
+        </div>
+      </div>
+
+      <!-- 결과 화면 (승리 / 패배 실사 배경 전환) -->
+      <div id="end-card" class="overlay-card cinematic-card hidden">
+        <div id="end-hero-media" class="hero-media" style="background-image: url('assets/ui-victory.jpg');">
+          <div class="hero-scrim"></div>
+          <div class="hero-top-bar">
+            <a href="../" class="portal-back-link">← 시리즈 로비</a>
+            <div class="badge-tag" id="end-tag">MISSION COMPLETE</div>
+          </div>
+          <div class="hero-title-block">
+            <h1 id="end-title">탈출 성공!</h1>
+            <p class="subtitle" id="end-desc"></p>
+          </div>
+        </div>
+
+        <div class="cinematic-body">
+          <div class="end-stats" id="end-stats"></div>
+          <div class="end-actions">
+            <button id="btn-restart" class="start-btn">다시 도전하기</button>
+            <a href="../" class="secondary-link-btn">시리즈 메인으로</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- 일시정지 화면 -->
+      <div id="pause-card" class="overlay-card pause-card hidden">
+        <div class="badge-tag">PAUSED</div>
+        <h2>작전 일시정지</h2>
+        <p class="subtitle">호흡을 가다듬고 정글 지도를 확인하세요.</p>
+        <div class="pause-actions">
+          <button id="btn-resume" class="start-btn">작전 계속하기</button>
+          <button id="btn-restart-pause" class="secondary-btn">처음부터 다시</button>
+          <a href="../" class="secondary-link-btn">시리즈 로비로 나가기</a>
+        </div>
+      </div>
+
+      <!-- 중1 기후 퀴즈 모달 -->
+      <div id="quiz-card" class="overlay-card quiz-card hidden">
+        <div class="quiz-header">
+          <span class="badge-tag" id="quiz-progress">기후 퀴즈 1 / 10</span>
+          <span class="quiz-reward-pill" id="quiz-reward-label">보상: 🪵 재료 +1</span>
+        </div>
+        <h2 id="quiz-question" class="quiz-question">문제가 여기에 표시됩니다.</h2>
+        <div id="quiz-options" class="quiz-options"></div>
+        <div id="quiz-hint" class="quiz-hint hidden"></div>
+      </div>
+    </div>
+
+    <!-- 태블릿 세로 모드 안내 -->
+    <div id="rotate-notice">
+      <div class="rotate-box">
+        <div class="rotate-icon">📱↻</div>
+        <h2>가로 모드로 돌려주세요</h2>
+        <p>태블릿을 가로로 눕히면 훨씬 쾌적하게 플레이할 수 있습니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/game.js"></script>
+</body>
+</html>

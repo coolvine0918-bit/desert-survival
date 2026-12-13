@@ -357,6 +357,17 @@ html, body {
   background: radial-gradient(circle at 30% 30%, #38bdf8, #0369a1);
 }
 
+.action-btn.dash-btn {
+  width: 74px;
+  height: 74px;
+  background: radial-gradient(circle at 30% 30%, #facc15, #a16207);
+}
+
+.action-btn.dash-btn.cooldown {
+  opacity: 0.5;
+  filter: grayscale(0.4);
+}
+
 .btn-emoji {
   font-size: 28px;
   line-height: 1;
@@ -530,6 +541,89 @@ html, body {
   display: none !important;
 }
 
+/* 기후 퀴즈 모달 */
+.quiz-card {
+  max-width: 540px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.quiz-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quiz-header .tag {
+  margin-bottom: 0;
+}
+
+.quiz-reward-pill {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  padding: 4px 11px;
+  border-radius: 999px;
+}
+
+.quiz-question {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.45;
+  color: #fffbeb;
+}
+
+.quiz-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quiz-opt-btn {
+  width: 100%;
+  text-align: left;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 215, 150, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fef3c7;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.quiz-opt-btn:hover {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.65);
+}
+
+.quiz-opt-btn.correct {
+  background: rgba(16, 185, 129, 0.35);
+  border-color: #34d399;
+  color: #ffffff;
+}
+
+.quiz-opt-btn.wrong {
+  background: rgba(220, 38, 38, 0.32);
+  border-color: #f87171;
+  color: #fecaca;
+}
+
+.quiz-hint {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
 /* 세로 모드 안내 */
 #rotate-notice {
   display: none;
@@ -551,6 +645,16 @@ html, body {
   #rotate-notice {
     display: grid;
   }
+}
+
+@media (max-width: 900px) {
+  #joystick-zone { width: 124px; height: 124px; }
+  #joystick-base { width: 98px; height: 98px; }
+  #joystick-knob { width: 42px; height: 42px; }
+  #action-buttons { gap: 8px; }
+  .action-btn.primary { width: 82px; height: 82px; }
+  .action-btn.secondary { width: 68px; height: 68px; }
+  .action-btn.dash-btn { width: 62px; height: 62px; }
 }
 
 @media (max-width: 760px) {

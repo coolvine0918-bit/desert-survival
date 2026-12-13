@@ -2,12 +2,13 @@
  * 태블릿 멀티터치 가상 조이스틱 + 키보드(WASD/방향키) 통합 입력 관리자
  */
 export class InputManager {
-  constructor({ joystickZone, joystickBase, joystickKnob, onInteract, onDrink }) {
+  constructor({ joystickZone, joystickBase, joystickKnob, onInteract, onDrink, onDash }) {
     this.zone = joystickZone;
     this.base = joystickBase;
     this.knob = joystickKnob;
     this.onInteract = onInteract;
     this.onDrink = onDrink;
+    this.onDash = onDash;
 
     this.moveX = 0;
     this.moveY = 0;
@@ -30,6 +31,8 @@ export class InputManager {
         this.onInteract?.();
       } else if (k === 'q' || k === '1') {
         this.onDrink?.();
+      } else if (k === 'shift') {
+        this.onDash?.();
       }
     });
 

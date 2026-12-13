@@ -1,0 +1,1319 @@
+import { loadAssets } from './assets.js';
+import { SoundEngine } from './audio.js';
+import { InputManager } from './input.js';
+import { MissionManager } from './missions.js';
+import { SNOW_QUIZZES } from './quizzes.js';
+import { bindStudentInput, submitSurvivalResult } from '../../shared/sheet-logger.js';
+import { openBriefing } from '../../shared/briefing.js';
+
+const WORLD_W = 3200;
+const GROUND_TOP_RATIO = 0.44;
+const GROUND_BOTTOM_RATIO = 0.94;
+
+class SnowSurvivalGame {
+  constructor() {
+    this.canvas = document.getElementById('game-canvas');
+    this.ctx = this.canvas.getContext('2d');
+    this.minimap = document.getElementById('minimap-canvas');
+    this.mctx = this.minimap.getContext('2d');
+
+    this.assets = {};
+    this.sound = new SoundEngine();
+    this.missions = new MissionManager();
+
+    this.state = 'loading';
+    this.lastTime = 0;
+    this.elapsedTime = 0;
+    this.blizzardIntensity = 0;
+    this.freezeIntensity = 0;
+    this.damageFlash = 0;
+    this.footsteps = [];
+    this.stepAccum = 0;
+    this.quizDeck = [];
+    this.quizIndex = 0;
+    this.quizCombo = 0;
+    this.firstTryCount = 0;
+    this.resourceQuizCount = 0;
+
+    this.snowFlakes = Array.from({ length: 160 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 1.5 + Math.random() * 2.6,
+      spd: 0.7 + Math.random() * 1.1
+    }));
+
+    this.ui = {
+      dangerVignette: document.getElementById('danger-vignette'),
+      hpVal: document.getElementById('hp-val'),
+      hpBar: document.getElementById('hp-bar'),
+      warmthVal: document.getElementById('warmth-val'),
+      warmthBar: document.getElementById('warmth-bar'),
+      foodVal: document.getElementById('food-val'),
+      foodBar: document.getElementById('food-bar'),
+      missionStage: document.getElementById('mission-stage'),
+      missionDesc: document.getElementById('mission-desc'),
+      invFood: document.getElementById('inv-food').querySelector('b'),
+      invHeat: document.getElementById('inv-heat').querySelector('b'),
+      invWood: document.getElementById('inv-wood').querySelector('b'),
+      invParts: document.getElementById('inv-parts').querySelector('b'),
+      surviveTimer: document.getElementById('survive-timer'),
+      alertBanner: document.getElementById('alert-banner'),
+      alertIcon: document.getElementById('alert-icon'),
+      alertText: document.getElementById('alert-text'),
+      alertCountdown: document.getElementById('alert-countdown'),
+      toastMsg: document.getElementById('toast-msg'),
+      btnInteract: document.getElementById('btn-interact'),
+      interactLabel: document.getElementById('interact-label'),
+      btnEat: document.getElementById('btn-eat'),
+      btnFoodCount: document.getElementById('btn-food-count'),
+      btnHeat: document.getElementById('btn-heat'),
+      btnHeatCount: document.getElementById('btn-heat-count'),
+      btnDash: document.getElementById('btn-dash'),
+      btnSound: document.getElementById('btn-sound'),
+      overlay: document.getElementById('overlay-screen'),
+      startCard: document.getElementById('start-card'),
+      endCard: document.getElementById('end-card'),
+      endHeroMedia: document.getElementById('end-hero-media'),
+      pauseCard: document.getElementById('pause-card'),
+      quizCard: document.getElementById('quiz-card'),
+      quizProgress: document.getElementById('quiz-progress'),
+      quizRewardLabel: document.getElementById('quiz-reward-label'),
+      quizQuestion: document.getElementById('quiz-question'),
+      quizOptions: document.getElementById('quiz-options'),
+      quizHint: document.getElementById('quiz-hint'),
+      endTag: document.getElementById('end-tag'),
+      endTitle: document.getElementById('end-title'),
+      endDesc: document.getElementById('end-desc'),
+      endStats: document.getElementById('end-stats')
+    };
+
+    this.input = new InputManager({
+      joystickZone: document.getElementById('joystick-zone'),
+      joystickBase: document.getElementById('joystick-base'),
+      joystickKnob: document.getElementById('joystick-knob'),
+      onInteract: () => { this.sound.unlock(); this.handleInteract(); },
+      onEat: () => { this.sound.unlock(); this.handleEat(); },
+      onHeat: () => { this.sound.unlock(); this.handleHeat(); },
+      onDash: () => { this.sound.unlock(); this.handleDash(); }
+    });
+
+    this._bindButtons();
+    bindStudentInput(document.getElementById('student-name-input'));
+    this._resize();
+    window.addEventListener('resize', () => this._resize());
+    this._init();
+  }
+
+  _bindButtons() {
+    document.getElementById('btn-start').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.sound.unlock();
+      this.ui.overlay.classList.add('hidden');
+      this.ui.startCard.classList.add('hidden');
+      openBriefing({
+        episodeLabel: 'EPISODE 03 · ARCTIC',
+        heroImg: 'assets/ui-hero.png',
+        accentColor: '#7dd3fc',
+        borderColor: 'rgba(56, 189, 248, 0.5)',
+        buttonGradient: 'linear-gradient(135deg, #0284c7, #0369a1)',
+        slides: [
+          {
+            title: '❄️ 설원 탈출 작전 로드맵',
+            lead: '얼어붙은 극지 설원에서 살아남아 구조 헬기를 부르려면 아래 4단계를 완수해야 합니다.',
+            html: `<div class="bf-steps">
+              <div class="bf-step-box"><div class="bf-step-num">STEP 1</div><div class="bf-step-icon">🪵</div><div class="bf-step-title">재료 5개</div><div class="bf-step-desc">상자 앞 Space로 한대기후 퀴즈 5개 풀기</div></div>
+              <div class="bf-step-box"><div class="bf-step-num">STEP 2</div><div class="bf-step-icon">🛖</div><div class="bf-step-title">이글루 건설</div><div class="bf-step-desc">중앙 점선 구역에 이글루·모닥불 세우기</div></div>
+              <div class="bf-step-box"><div class="bf-step-num">STEP 3</div><div class="bf-step-icon">📡</div><div class="bf-step-title">부품 5종</div><div class="bf-step-desc">설원 곳곳 기지 부품 5개 퀴즈 풀기</div></div>
+              <div class="bf-step-box"><div class="bf-step-num">STEP 4</div><div class="bf-step-icon">🚁</div><div class="bf-step-title">30초 버티기</div><div class="bf-step-desc">무전 기지 가동 후 눈보라 30초 버티기!</div></div>
+            </div>`
+          },
+          {
+            title: '🌨️ 설원 생존 수칙 & 조작법',
+            lead: '극지 눈보라와 혹한파, 살얼음 함정과 북극곰을 피해 체온과 식량을 유지하세요.',
+            html: `<div class="bf-tips">
+              <div class="bf-tip-box"><strong>🕹️ 이동 · 채집 · 질주</strong>WASD(조이스틱) 이동 · 상자 옆에서 <b>Space</b>로 퀴즈/채집 · <b>Shift(⚡)</b> 질주 회피</div>
+              <div class="bf-tip-box"><strong>🌨️ 눈보라 & 🥶 한파 대피</strong>경보 시 <b>이글루(모닥불)</b> 안으로 들어가면 체온과 체력이 빠르게 회복됩니다.</div>
+              <div class="bf-tip-box"><strong>🐻‍❄️ 북극곰 & 🧊 살얼음</strong>북극곰 <b>!</b> 경고 시 <b>Shift 질주</b>로 피하세요! 살얼음은 체온이 빨리 떨어집니다.</div>
+              <div class="bf-tip-box"><strong>🍖 식량(Q) · 🔥 보온팩(R)</strong>보온·식량함을 열어 비상식량(<b>Q</b>)과 손난로(<b>R</b>)를 챙겨 위기를 넘기세요.</div>
+            </div>`
+          },
+          {
+            title: '🏆 탈출 등급 & 퀴즈 규칙',
+            lead: '중1 한대·빙설 기후 퀴즈 10문항을 첫 시도에 맞힐수록 보너스 회복과 최고 등급을 받습니다!',
+            html: `<div class="bf-ranks">
+              <div class="bf-rank-row"><div class="bf-rank-badge">S+</div><div><b>전설의 극지 마스터</b><br/>원샷 5개↑ · 체력 80↑ · 3분 이내 탈출</div></div>
+              <div class="bf-rank-row"><div class="bf-rank-badge">S</div><div><b>일급 생존 전문가</b><br/>원샷 4개↑ · 체력 65↑ 탈출</div></div>
+              <div class="bf-rank-row"><div class="bf-rank-badge">A</div><div><b>우수 극지 탐험가</b><br/>체력 40 이상으로 탈출</div></div>
+              <div class="bf-rank-row"><div class="bf-rank-badge">B</div><div><b>설원 생존 완주자</b><br/>오답 시 체력 -5 · 재난 5초 단축!</div></div>
+            </div>`
+          }
+        ],
+        onComplete: () => this.startGame()
+      });
+    });
+    document.getElementById('btn-restart').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.sound.unlock();
+      this.startGame();
+    });
+    document.getElementById('btn-restart-pause').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.sound.unlock();
+      this.startGame();
+    });
+    document.getElementById('btn-pause').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      if (this.state === 'playing') this.pauseGame();
+      else if (this.state === 'paused') this.resumeGame();
+    });
+    document.getElementById('btn-resume').addEventListener('click', () => this.resumeGame());
+    this.ui.btnSound.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.sound.unlock();
+      const muted = this.sound.toggleMute();
+      this.ui.btnSound.textContent = muted ? '🔇' : '🔊';
+    });
+    this.ui.btnInteract.addEventListener('click', () => { this.sound.unlock(); this.handleInteract(); });
+    this.ui.btnEat.addEventListener('click', () => { this.sound.unlock(); this.handleEat(); });
+    this.ui.btnHeat.addEventListener('click', () => { this.sound.unlock(); this.handleHeat(); });
+    this.ui.btnDash.addEventListener('click', () => { this.sound.unlock(); this.handleDash(); });
+  }
+
+  _resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.viewW = window.innerWidth;
+    this.viewH = window.innerHeight;
+    this.canvas.width = Math.floor(this.viewW * dpr);
+    this.canvas.height = Math.floor(this.viewH * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  async _init() {
+    this.assets = await loadAssets();
+    this._resetWorld();
+    this.state = 'menu';
+    this._render();
+    requestAnimationFrame((t) => this._loop(t));
+  }
+
+  _resetWorld() {
+    this.missions.reset();
+    this.elapsedTime = 0;
+    this.blizzardIntensity = 0;
+    this.freezeIntensity = 0;
+    this.damageFlash = 0;
+    this.footsteps = [];
+    this.stepAccum = 0;
+
+    this.quizDeck = [...SNOW_QUIZZES].sort(() => Math.random() - 0.5);
+    this.quizIndex = 0;
+    this.quizCombo = 0;
+    this.firstTryCount = 0;
+    this.resourceQuizCount = 0;
+
+    this.player = {
+      x: 1600,
+      depth: 0.56,
+      vx: 0,
+      vDepth: 0,
+      speed: 280,
+      hp: 100,
+      warmth: 100,
+      food: 100,
+      rations: 1,
+      heatPacks: 1,
+      wood: 0,
+      parts: 0,
+      facing: 1,
+      walkPhase: 0,
+      moving: false,
+      hitCooldown: 0,
+      dashTimer: 0,
+      dashCooldown: 0
+    };
+
+    this.shelterZone = { x: 1600, depth: 0.44 };
+    this.commBase = { x: 1600, depth: 0.12, active: false };
+
+    this.woods = [
+      { id: 1, x: 1120, depth: 0.48, collected: false },
+      { id: 2, x: 2050, depth: 0.54, collected: false },
+      { id: 3, x: 760, depth: 0.68, collected: false },
+      { id: 4, x: 2420, depth: 0.62, collected: false },
+      { id: 5, x: 420, depth: 0.34, collected: false },
+      { id: 6, x: 2780, depth: 0.42, collected: false }
+    ];
+
+    this.parts = [
+      { id: 1, name: '무전 안테나', x: 340, depth: 0.72, collected: false },
+      { id: 2, name: '저온 배터리', x: 2860, depth: 0.74, collected: false },
+      { id: 3, name: '열선 회로', x: 2640, depth: 0.24, collected: false },
+      { id: 4, name: '조난 신호탄', x: 1180, depth: 0.22, collected: false },
+      { id: 5, name: '풍력 발전기', x: 1580, depth: 0.84, collected: false }
+    ];
+
+    this.caches = [
+      { x: 920, depth: 0.26, cooldown: 0 },
+      { x: 2220, depth: 0.28, cooldown: 0 },
+      { x: 520, depth: 0.64, cooldown: 0 },
+      { x: 2560, depth: 0.66, cooldown: 0 },
+      { x: 1420, depth: 0.78, cooldown: 0 },
+      { x: 220, depth: 0.28, cooldown: 0 },
+      { x: 1840, depth: 0.70, cooldown: 0 },
+      { x: 2920, depth: 0.30, cooldown: 0 },
+      { x: 1040, depth: 0.84, cooldown: 0 },
+      { x: 2120, depth: 0.44, cooldown: 0 }
+    ];
+
+    this.iceZones = [
+      { x: 680, depth: 0.56, radiusX: 88 },
+      { x: 2280, depth: 0.58, radiusX: 90 },
+      { x: 1240, depth: 0.76, radiusX: 84 },
+      { x: 1960, depth: 0.76, radiusX: 86 },
+      { x: 2740, depth: 0.44, radiusX: 82 },
+      { x: 380, depth: 0.68, radiusX: 80 },
+      { x: 960, depth: 0.40, radiusX: 78 }
+    ];
+
+    this.pines = [
+      { x: 460, depth: 0.24 }, { x: 840, depth: 0.66 }, { x: 1180, depth: 0.24 },
+      { x: 1980, depth: 0.26 }, { x: 2440, depth: 0.34 }, { x: 2920, depth: 0.62 },
+      { x: 240, depth: 0.48 }, { x: 1740, depth: 0.78 }, { x: 1460, depth: 0.28 },
+      { x: 160, depth: 0.78 }, { x: 580, depth: 0.42 }, { x: 780, depth: 0.86 },
+      { x: 1060, depth: 0.60 }, { x: 1360, depth: 0.52 }, { x: 1640, depth: 0.66 },
+      { x: 1920, depth: 0.46 }, { x: 2180, depth: 0.22 }, { x: 2360, depth: 0.70 },
+      { x: 2640, depth: 0.38 }, { x: 2820, depth: 0.84 }
+    ];
+
+    this.bears = [
+      { x: 540, depth: 0.66, homeX: 540, homeDepth: 0.66, angle: 0, facing: 1, speed: 120, aiState: 'patrol', aiTimer: 0, lungeVX: 0, lungeVD: 0 },
+      { x: 2580, depth: 0.64, homeX: 2580, homeDepth: 0.64, angle: 2, facing: -1, speed: 124, aiState: 'patrol', aiTimer: 0, lungeVX: 0, lungeVD: 0 },
+      { x: 2240, depth: 0.32, homeX: 2240, homeDepth: 0.32, angle: 4, facing: 1, speed: 120, aiState: 'patrol', aiTimer: 0, lungeVX: 0, lungeVD: 0 },
+      { x: 960, depth: 0.76, homeX: 960, homeDepth: 0.76, angle: 1.2, facing: 1, speed: 118, aiState: 'patrol', aiTimer: 0, lungeVX: 0, lungeVD: 0 },
+      { x: 1940, depth: 0.40, homeX: 1940, homeDepth: 0.40, angle: 3.5, facing: -1, speed: 122, aiState: 'patrol', aiTimer: 0, lungeVX: 0, lungeVD: 0 }
+    ];
+
+    this._updateHud();
+  }
+
+  _depthToScreenY(depth) {
+    const top = this.viewH * GROUND_TOP_RATIO;
+    const bottom = this.viewH * GROUND_BOTTOM_RATIO;
+    return top + depth * (bottom - top);
+  }
+
+  _depthScale(depth) {
+    return 0.74 + depth * 0.44;
+  }
+
+  _dist25D(x1, d1, x2, d2) {
+    return Math.hypot(x1 - x2, (d1 - d2) * 320);
+  }
+
+  startGame() {
+    this._resetWorld();
+    this.state = 'playing';
+    this.ui.overlay.classList.add('hidden');
+    this.ui.startCard.classList.add('hidden');
+    this.ui.endCard.classList.add('hidden');
+    this.ui.pauseCard.classList.add('hidden');
+    this.ui.quizCard.classList.add('hidden');
+    this.ui.alertBanner.classList.add('hidden');
+    this.sound.setBlizzardLevel(0);
+    this.sound.setBgmDucking(false);
+    this._showToast('방한·장작 재료 5개에서 기후 퀴즈를 풀고 이글루를 세우세요!');
+  }
+
+  pauseGame() {
+    this.state = 'paused';
+    this.sound.setBlizzardLevel(0);
+    this.sound.setBgmDucking(true);
+    this.ui.overlay.classList.remove('hidden');
+    this.ui.pauseCard.classList.remove('hidden');
+  }
+
+  resumeGame() {
+    this.state = 'playing';
+    this.sound.setBgmDucking(false);
+    this.ui.overlay.classList.add('hidden');
+    this.ui.pauseCard.classList.add('hidden');
+  }
+
+  _openQuiz(rewardLabel, onCorrect) {
+    if (this.quizIndex >= this.quizDeck.length) {
+      onCorrect();
+      return;
+    }
+
+    const qData = this.quizDeck[this.quizIndex];
+    this.state = 'quiz';
+    this.sound.setBlizzardLevel(0);
+    this.sound.setBgmDucking(true);
+
+    this.ui.quizProgress.textContent = `한대 기후 퀴즈 ${this.quizIndex + 1} / ${this.quizDeck.length}`;
+    this.ui.quizRewardLabel.textContent = `보상: ${rewardLabel}`;
+    this.ui.quizQuestion.textContent = qData.q;
+    this.ui.quizHint.classList.add('hidden');
+    this.ui.quizHint.textContent = '';
+    this.ui.quizOptions.innerHTML = '';
+
+    const shuffled = qData.options
+      .map((text, idx) => ({ text, isCorrect: idx === qData.answer }))
+      .sort(() => Math.random() - 0.5);
+
+    let hadWrongAttempt = false;
+
+    shuffled.forEach((opt, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quiz-opt-btn';
+      btn.textContent = `${idx + 1}. ${opt.text}`;
+      btn.addEventListener('click', () => {
+        if (opt.isCorrect) {
+          btn.classList.add('correct');
+          this.sound.playWarm();
+          this.quizIndex += 1;
+          if (!hadWrongAttempt) {
+            this.quizCombo += 1;
+            this.firstTryCount += 1;
+            this.player.hp = Math.min(100, this.player.hp + 8);
+            this.player.warmth = Math.min(100, this.player.warmth + 10);
+          } else {
+            this.quizCombo = 0;
+          }
+          setTimeout(() => {
+            this.ui.quizCard.classList.add('hidden');
+            this.ui.overlay.classList.add('hidden');
+            this.state = 'playing';
+            this.sound.setBgmDucking(false);
+            onCorrect();
+            if (!hadWrongAttempt && this.quizCombo >= 2) {
+              this._showToast(`🔥 ${this.quizCombo}연속 원샷 정답! 보너스 체력·체온 회복!`);
+            }
+            this._updateHud();
+          }, 360);
+        } else {
+          hadWrongAttempt = true;
+          this.quizCombo = 0;
+          btn.classList.add('wrong');
+          btn.disabled = true;
+          this.sound.playHit();
+          this.player.hp = Math.max(5, this.player.hp - 5);
+          if (this.missions.disasterState === 'calm') {
+            this.missions.disasterTimer = Math.max(1, this.missions.disasterTimer - 5);
+          }
+          this.ui.quizHint.textContent = `❌ 오답! (체력 -5 · 재난 접근 5초 단축) 💡 힌트: ${qData.hint}`;
+          this.ui.quizHint.classList.remove('hidden');
+          this._updateHud();
+        }
+      });
+      this.ui.quizOptions.appendChild(btn);
+    });
+
+    this.ui.overlay.classList.remove('hidden');
+    this.ui.quizCard.classList.remove('hidden');
+  }
+
+  _endGame(victory, reason) {
+    this.state = 'ended';
+    this.sound.setBlizzardLevel(0);
+    this.sound.setBgmDucking(true);
+
+    if (victory) {
+      this.sound.playVictory();
+      this.ui.endHeroMedia.style.backgroundImage = "url('assets/ui-victory.png')";
+      this.ui.endTag.textContent = 'MISSION COMPLETE';
+      this.ui.endTitle.textContent = '극지 탈출 성공!';
+      this.ui.endDesc.textContent = '거센 극지 눈보라를 버텨내고 구조 헬기 호출에 성공했습니다!';
+    } else {
+      this.sound.playGameOver();
+      this.ui.endHeroMedia.style.backgroundImage = "url('assets/ui-defeat.png')";
+      this.ui.endTag.textContent = 'MISSION FAILED';
+      this.ui.endTitle.textContent = '생존 실패';
+      this.ui.endDesc.textContent = reason || '혹한과 저체온증으로 쓰러졌습니다.';
+    }
+
+    const mins = String(Math.floor(this.elapsedTime / 60)).padStart(2, '0');
+    const secs = String(Math.floor(this.elapsedTime % 60)).padStart(2, '0');
+    let grade = 'C';
+    let titleText = '재도전 필요';
+    if (victory) {
+      if (this.firstTryCount >= 5 && this.player.hp >= 80 && this.elapsedTime <= 180) {
+        grade = 'S+';
+        titleText = '🏆 전설의 극지 마스터';
+      } else if (this.firstTryCount >= 4 && this.player.hp >= 65) {
+        grade = 'S';
+        titleText = '🌟 일급 생존 전문가';
+      } else if (this.player.hp >= 40) {
+        grade = 'A';
+        titleText = '🎖️ 우수 극지 탐험가';
+      } else {
+        grade = 'B';
+        titleText = '🧭 설원 생존 완주자';
+      }
+    }
+
+    this.ui.endStats.innerHTML = `
+      <div class="end-stat-box"><div class="label">생존 등급</div><div class="val">${grade} · ${titleText}</div></div>
+      <div class="end-stat-box"><div class="label">생존 시간</div><div class="val">${mins}:${secs}</div></div>
+      <div class="end-stat-box"><div class="label">원샷 퀴즈</div><div class="val">${this.firstTryCount}/${this.quizIndex}</div></div>
+    `;
+
+    submitSurvivalResult({
+      episode: 'EP.3 설원 생존',
+      victory,
+      grade,
+      title: titleText,
+      elapsedTime: this.elapsedTime,
+      firstTryCount: this.firstTryCount,
+      quizIndex: this.quizIndex,
+      hp: this.player.hp
+    });
+
+    this.ui.overlay.classList.remove('hidden');
+    this.ui.endCard.classList.remove('hidden');
+  }
+
+  _showToast(msg) {
+    this.ui.toastMsg.textContent = msg;
+    this.ui.toastMsg.classList.remove('hidden');
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
+      this.ui.toastMsg.classList.add('hidden');
+    }, 2700);
+  }
+
+  handleEat() {
+    if (this.state !== 'playing') return;
+    if (this.player.rations <= 0) {
+      this._showToast('남은 비상식량이 없습니다! 보온·식량 보급함을 찾으세요.');
+      return;
+    }
+    this.player.rations -= 1;
+    this.player.food = Math.min(100, this.player.food + 40);
+    this.player.hp = Math.min(100, this.player.hp + 8);
+    this.sound.playEat();
+    this._showToast('🍖 비상식량을 먹어 식량(+40)과 체력(+8)을 회복했습니다!');
+    this._updateHud();
+  }
+
+  handleHeat() {
+    if (this.state !== 'playing') return;
+    if (this.player.heatPacks <= 0) {
+      this._showToast('남은 손난로(보온팩)가 없습니다! 보급함을 찾으세요.');
+      return;
+    }
+    this.player.heatPacks -= 1;
+    this.player.warmth = Math.min(100, this.player.warmth + 45);
+    this.player.hp = Math.min(100, this.player.hp + 10);
+    this.sound.playWarm();
+    this._showToast('🔥 보온팩으로 체온(+45)을 빠르게 회복했습니다!');
+    this._updateHud();
+  }
+
+  handleDash() {
+    if (this.state !== 'playing') return;
+    if (this.player.dashCooldown > 0) return;
+    this.player.dashTimer = 0.34;
+    this.player.dashCooldown = 3.2;
+    this.sound.playTone(640, 0.12, 'triangle', 0.18);
+    this._updateHud();
+  }
+
+  _getNearestInteractable() {
+    const p = this.player;
+
+    if (this.missions.stage === 2 && this._dist25D(p.x, p.depth, this.shelterZone.x, this.shelterZone.depth) < 110) {
+      return { type: 'build_shelter', label: '이글루 건설' };
+    }
+    if (this.missions.stage === 4 && this._dist25D(p.x, p.depth, this.commBase.x, this.commBase.depth) < 115) {
+      return { type: 'activate_base', label: '기지 가동' };
+    }
+
+    for (const w of this.woods) {
+      if (!w.collected && this._dist25D(p.x, p.depth, w.x, w.depth) < 88) {
+        return { type: 'wood', obj: w, label: '퀴즈 · 재료' };
+      }
+    }
+
+    for (const part of this.parts) {
+      if (!part.collected && this._dist25D(p.x, p.depth, part.x, part.depth) < 92) {
+        return { type: 'part', obj: part, label: '퀴즈 · 부품' };
+      }
+    }
+
+    for (const c of this.caches) {
+      if (c.cooldown <= 0 && this._dist25D(p.x, p.depth, c.x, c.depth) < 90) {
+        return { type: 'cache', obj: c, label: '보급함 열기' };
+      }
+    }
+
+    return null;
+  }
+
+  handleInteract() {
+    if (this.state !== 'playing') return;
+    const target = this._getNearestInteractable();
+    if (!target) {
+      this._showToast('근처에 상호작용할 대상이 없습니다.');
+      return;
+    }
+
+    if (target.type === 'wood') {
+      this._openQuiz('🪵 방한 재료 +1 & 체온 +10', () => {
+        target.obj.collected = true;
+        this.player.wood += 1;
+        this.player.warmth = Math.min(100, this.player.warmth + 10);
+        this.missions.onCollectWood();
+        this.sound.playCollect();
+        this._showToast(
+          this.missions.stage === 2
+            ? '재료 5개 확보 완료! 캠프 중앙에 이글루를 세우세요!'
+            : `🪵 퀴즈 정답! 재료 확보 (${this.missions.woodCollected}/${this.missions.woodRequired})`
+        );
+      });
+    } else if (target.type === 'build_shelter') {
+      this.missions.onBuildShelter();
+      this.sound.playBuild();
+      this._showToast('🛖 이글루 & 모닥불 완성! 눈보라와 한파를 피할 수 있습니다.');
+    } else if (target.type === 'part') {
+      this._openQuiz(`📡 ${target.obj.name} & 체력 +10`, () => {
+        target.obj.collected = true;
+        this.player.parts += 1;
+        this.player.hp = Math.min(100, this.player.hp + 10);
+        this.missions.onCollectPart();
+        this.sound.playCollect();
+        this._showToast(
+          this.missions.stage === 4
+            ? `📡 ${target.obj.name} 회수! 북쪽 무전 기지로 이동하세요!`
+            : `📡 퀴즈 정답! ${target.obj.name} 회수 (${this.missions.partsCollected}/5)`
+        );
+      });
+    } else if (target.type === 'activate_base') {
+      this.commBase.active = true;
+      this.missions.onActivateBase();
+      this.sound.playBuild();
+      this._showToast('📡 구조 신호 발신 시작! 최종 눈보라를 30초 버티면 헬기가 도착합니다!');
+    } else if (target.type === 'cache') {
+      target.obj.cooldown = 26;
+      this.player.rations += 1;
+      this.player.heatPacks += 1;
+      this.sound.playCollect();
+      this._showToast('🍖🔥 비상식량 +1 & 손난로 +1 획득!');
+    }
+
+    this._updateHud();
+  }
+
+  _loop(timestamp) {
+    if (!this.lastTime) this.lastTime = timestamp;
+    const dt = Math.min(0.05, (timestamp - this.lastTime) / 1000);
+    this.lastTime = timestamp;
+
+    if (this.state === 'playing') {
+      this._update(dt);
+    }
+    this._render();
+    requestAnimationFrame((t) => this._loop(t));
+  }
+
+  _update(dt) {
+    this.elapsedTime += dt;
+    const p = this.player;
+    p.hitCooldown = Math.max(0, p.hitCooldown - dt);
+    p.dashTimer = Math.max(0, p.dashTimer - dt);
+    p.dashCooldown = Math.max(0, p.dashCooldown - dt);
+    this.damageFlash = Math.max(0, this.damageFlash - dt * 2.2);
+
+    for (const c of this.caches) c.cooldown = Math.max(0, c.cooldown - dt);
+    for (let i = this.footsteps.length - 1; i >= 0; i--) {
+      this.footsteps[i].life -= dt * 1.3;
+      if (this.footsteps[i].life <= 0) this.footsteps.splice(i, 1);
+    }
+
+    const event = this.missions.updateDisaster(dt);
+    if (event === 'victory') {
+      this._endGame(true);
+      return;
+    } else if (event === 'blizzard_warning') {
+      this.sound.playAlert();
+      this._showToast('🌨️ 극지 눈보라가 다가옵니다! 이글루로 대피하세요!');
+    } else if (event === 'freeze_warning') {
+      this.sound.playAlert();
+      this._showToast('🥶 극한 한파 경보! 모닥불(이글루) 옆에서 체온을 유지하세요!');
+    }
+
+    const blizzardActive = this.missions.disasterType === 'blizzard' && this.missions.disasterState === 'active';
+    const freezeActive = this.missions.disasterType === 'freeze' && this.missions.disasterState === 'active';
+
+    this.blizzardIntensity += ((blizzardActive ? 1 : 0) - this.blizzardIntensity) * Math.min(1, dt * 2.5);
+    this.freezeIntensity += ((freezeActive ? 1 : 0) - this.freezeIntensity) * Math.min(1, dt * 2.5);
+
+    this.sound.setBlizzardLevel(Math.max(this.blizzardIntensity, this.freezeIntensity * 0.55));
+    this.sound.setBgmDucking(this.blizzardIntensity > 0.35 || this.freezeIntensity > 0.35);
+
+    let onIce = false;
+    for (const ice of this.iceZones) {
+      if (this._dist25D(p.x, p.depth, ice.x, ice.depth) < ice.radiusX) {
+        onIce = true;
+        break;
+      }
+    }
+
+    const inShelter = this.missions.shelterBuilt &&
+      this._dist25D(p.x, p.depth, this.shelterZone.x, this.shelterZone.depth) < 105;
+
+    const vec = this.input.getVector();
+    let spd = p.speed;
+    if (onIce) spd *= 0.6;
+    if (blizzardActive && !inShelter) spd *= 0.76;
+    if (p.food < 15) spd *= 0.75;
+    if (p.dashTimer > 0) spd *= 2.15;
+
+    p.vx = vec.x * spd;
+    p.vDepth = vec.y * (spd / 380);
+    p.x = Math.max(55, Math.min(WORLD_W - 55, p.x + p.vx * dt));
+    p.depth = Math.max(0.05, Math.min(0.94, p.depth + p.vDepth * dt));
+
+    p.moving = Math.hypot(vec.x, vec.y) > 0.08;
+    if (Math.abs(p.vx) > 8) p.facing = p.vx > 0 ? 1 : -1;
+    if (p.moving) {
+      p.walkPhase += dt * 10;
+      this.stepAccum += spd * dt;
+      if (this.stepAccum >= 46) {
+        this.stepAccum = 0;
+        this.footsteps.push({ x: p.x, depth: p.depth, life: 1 });
+      }
+    }
+
+    for (const tree of this.pines) {
+      const dx = p.x - tree.x;
+      const dy = (p.depth - tree.depth) * 320;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 56 && dist > 0.001) {
+        const push = 56 - dist;
+        p.x += (dx / dist) * push;
+        p.depth = Math.max(0.05, Math.min(0.94, p.depth + ((dy / dist) * push) / 320));
+      }
+    }
+
+    p.food = Math.max(0, p.food - (p.moving ? 1.35 : 0.55) * dt);
+
+    if (inShelter) {
+      p.warmth = Math.min(100, p.warmth + 10.5 * dt);
+      p.hp = Math.min(100, p.hp + 1.8 * dt);
+    } else {
+      let coldLoss = 0.85;
+      if (blizzardActive) coldLoss += 5.4;
+      if (freezeActive) coldLoss += 6.6;
+      if (onIce) coldLoss += 4.2;
+      p.warmth = Math.max(0, p.warmth - coldLoss * dt);
+    }
+
+    if (p.warmth <= 15) p.hp -= 4.2 * dt;
+    if (p.food <= 0) p.hp -= 3.2 * dt;
+
+    for (const b of this.bears) {
+      const dPlayer = this._dist25D(p.x, p.depth, b.x, b.depth);
+      const prevX = b.x;
+
+      if (b.aiState === 'telegraph') {
+        b.aiTimer -= dt;
+        b.facing = p.x >= b.x ? 1 : -1;
+        if (b.aiTimer <= 0) {
+          const dx = p.x - b.x;
+          const dy = (p.depth - b.depth) * 320;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          b.lungeVX = (dx / len) * 430;
+          b.lungeVD = ((dy / len) * 430) / 320;
+          b.aiState = 'lunge';
+          b.aiTimer = 0.42;
+        }
+      } else if (b.aiState === 'lunge') {
+        b.aiTimer -= dt;
+        b.x = Math.max(55, Math.min(WORLD_W - 55, b.x + b.lungeVX * dt));
+        b.depth = Math.max(0.08, Math.min(0.92, b.depth + b.lungeVD * dt));
+        if (b.aiTimer <= 0) {
+          b.aiState = 'recover';
+          b.aiTimer = 1.0;
+        }
+      } else if (b.aiState === 'recover') {
+        b.aiTimer -= dt;
+        if (b.aiTimer <= 0) b.aiState = 'patrol';
+      } else {
+        if (dPlayer < 240 && !inShelter) {
+          b.aiState = 'telegraph';
+          b.aiTimer = 0.72;
+          this.sound.playAlert();
+        } else {
+          b.angle += dt * 0.85;
+          const tx = b.homeX + Math.cos(b.angle) * 150;
+          const td = b.homeDepth + Math.sin(b.angle) * 0.14;
+          b.x += (tx - b.x) * Math.min(1, dt * 1.6);
+          b.depth += (td - b.depth) * Math.min(1, dt * 1.6);
+        }
+      }
+
+      if (Math.abs(b.x - prevX) > 0.2) b.facing = b.x >= prevX ? 1 : -1;
+
+      if (dPlayer < 52 && p.hitCooldown <= 0 && p.dashTimer <= 0 && !inShelter) {
+        p.hp -= 20;
+        p.warmth = Math.max(0, p.warmth - 8);
+        p.hitCooldown = 1.4;
+        this.damageFlash = 0.85;
+        this.sound.playHit();
+        this._showToast('🐻‍❄️ 북극곰에게 공격당했습니다! (체력 -20)');
+      }
+    }
+
+    if (p.hp <= 0) {
+      p.hp = 0;
+      this._updateHud();
+      this._endGame(false, p.warmth <= 15 ? '저체온증으로 쓰러졌습니다.' : '체력이 모두 소진되었습니다.');
+      return;
+    }
+
+    this._updateHud();
+  }
+
+  _updateHud() {
+    const p = this.player;
+    const hp = Math.max(0, Math.round(p.hp));
+    const warmth = Math.max(0, Math.round(p.warmth));
+    const food = Math.max(0, Math.round(p.food));
+
+    this.ui.hpVal.textContent = hp;
+    this.ui.hpBar.style.width = `${hp}%`;
+    this.ui.warmthVal.textContent = warmth;
+    this.ui.warmthBar.style.width = `${warmth}%`;
+    this.ui.foodVal.textContent = food;
+    this.ui.foodBar.style.width = `${food}%`;
+
+    this.ui.invFood.textContent = p.rations;
+    this.ui.btnFoodCount.textContent = p.rations;
+    this.ui.invHeat.textContent = p.heatPacks;
+    this.ui.btnHeatCount.textContent = p.heatPacks;
+    this.ui.invWood.textContent = p.wood;
+    this.ui.invParts.textContent = `${p.parts}/5`;
+
+    const hud = this.missions.getHudInfo();
+    this.ui.missionStage.textContent = hud.badge;
+    this.ui.missionDesc.textContent = hud.text;
+
+    const mins = String(Math.floor(this.elapsedTime / 60)).padStart(2, '0');
+    const secs = String(Math.floor(this.elapsedTime % 60)).padStart(2, '0');
+    this.ui.surviveTimer.textContent = `${mins}:${secs}`;
+
+    const nearest = this._getNearestInteractable();
+    this.ui.interactLabel.textContent = nearest ? nearest.label : '탐색 / 채집';
+    this.ui.btnDash.classList.toggle('cooldown', p.dashCooldown > 0);
+
+    const danger = hp <= 32 || warmth <= 25 || this.blizzardIntensity > 0.4 || this.freezeIntensity > 0.4;
+    this.ui.dangerVignette.classList.toggle('active', danger);
+
+    const dState = this.missions.disasterState;
+    const dType = this.missions.disasterType;
+    if (dState === 'warning' || dState === 'active') {
+      this.ui.alertBanner.classList.remove('hidden');
+      this.ui.alertBanner.classList.toggle('freeze-mode', dType === 'freeze');
+      this.ui.alertIcon.textContent = dType === 'blizzard' ? '🌨️' : '🥶';
+      if (dType === 'blizzard') {
+        this.ui.alertText.textContent = dState === 'warning'
+          ? '극지 눈보라 접근 중! 이글루로 대피하세요!'
+          : '거센 눈보라 강타 중! 이글루 밖은 급속 냉각!';
+      } else {
+        this.ui.alertText.textContent = dState === 'warning'
+          ? '극한 한파 경보! 모닥불 옆으로 피하세요!'
+          : '혹한파 진행 중! 체온이 급격히 떨어집니다!';
+      }
+      this.ui.alertCountdown.textContent = this.missions.stage === 5
+        ? `${Math.ceil(this.missions.finalHoldTimer)}s`
+        : `${Math.ceil(this.missions.disasterTimer)}s`;
+    } else {
+      this.ui.alertBanner.classList.add('hidden');
+    }
+  }
+
+  _drawParallaxMirrored(img, scrollX, topY, height) {
+    if (!img) return;
+    const ctx = this.ctx;
+    const imgW = (img.naturalWidth || img.width) * (height / (img.naturalHeight || img.height));
+    const period = imgW * 2;
+    let startX = -((scrollX % period) + period) % period;
+    for (let x = startX - period; x < this.viewW + period; x += imgW) {
+      const tileIdx = Math.round((x - startX) / imgW);
+      ctx.save();
+      if (Math.abs(tileIdx) % 2 === 1) {
+        ctx.translate(x + imgW, topY);
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, 0, 0, imgW + 1, height);
+      } else {
+        ctx.drawImage(img, x, topY, imgW + 1, height);
+      }
+      ctx.restore();
+    }
+  }
+
+  _drawWorldBadge(text, x, y, color = '#f0f9ff') {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.font = 'bold 12px Pretendard, sans-serif';
+    const w = Math.max(82, ctx.measureText(text).width + 20);
+    ctx.fillStyle = 'rgba(7, 17, 30, 0.85)';
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y - 22, w, 22, 11);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y - 11);
+    ctx.restore();
+  }
+
+  _drawAnimatedExplorer(ctx, img, w, h, moving, walkPhase, facing, breath) {
+    if (!img) return;
+    const iw = img.width;
+    const ih = img.height;
+    const hipRatio = 0.58;
+    const kneeRatio = 0.77;
+    const hipY = -h + h * hipRatio;
+    const thighH = h * (kneeRatio - hipRatio);
+    const shinH = h * (1 - kneeRatio);
+    const stride = moving ? Math.sin(walkPhase) : 0;
+
+    ctx.save();
+    ctx.scale(-facing, moving ? 1 : breath);
+    if (moving) ctx.rotate(0.045);
+
+    const drawLeg = (isLeft, phaseVal) => {
+      const sx = isLeft ? 0 : iw * 0.49;
+      const sw = iw * 0.51;
+      const dxBase = isLeft ? -w * 0.5 : -w * 0.01;
+      const dw = w * 0.51;
+      const pivotX = isLeft ? -w * 0.13 : w * 0.13;
+      const thighAngle = moving ? phaseVal * 0.24 : 0;
+      const kneeBend = moving
+        ? -Math.max(0, -phaseVal) * 0.46 - Math.max(0, Math.cos(walkPhase + (isLeft ? 0 : Math.PI))) * 0.18
+        : 0;
+
+      ctx.save();
+      ctx.translate(pivotX, hipY);
+      ctx.rotate(thighAngle);
+      ctx.drawImage(
+        img,
+        sx, ih * (hipRatio - 0.02), sw, ih * (kneeRatio - hipRatio + 0.04),
+        dxBase - pivotX, -2, dw, thighH + 4
+      );
+      ctx.translate(0, thighH);
+      ctx.rotate(kneeBend);
+      ctx.drawImage(
+        img,
+        sx, ih * (kneeRatio - 0.01), sw, ih * (1 - kneeRatio + 0.01),
+        dxBase - pivotX, -2, dw, shinH + 2
+      );
+      ctx.restore();
+    };
+
+    if (stride >= 0) {
+      drawLeg(false, -stride);
+      drawLeg(true, stride);
+    } else {
+      drawLeg(true, stride);
+      drawLeg(false, -stride);
+    }
+
+    ctx.save();
+    ctx.translate(0, hipY);
+    if (moving) ctx.rotate(Math.sin(walkPhase) * 0.02);
+    ctx.drawImage(img, 0, 0, iw, ih * (hipRatio + 0.04), -w * 0.5, -h * (hipRatio + 0.02), w, h * (hipRatio + 0.04));
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  _render() {
+    const ctx = this.ctx;
+    const camX = Math.max(0, Math.min(WORLD_W - this.viewW, this.player.x - this.viewW / 2));
+    const horizonY = this.viewH * GROUND_TOP_RATIO;
+
+    ctx.clearRect(0, 0, this.viewW, this.viewH);
+
+    // 1. 원경 극지 설산 + 오로라 패럴랙스
+    this._drawParallaxMirrored(this.assets.bgFar, camX * 0.22, 0, horizonY + 34);
+
+    // 2. 중경 빙하 수평선 안개
+    const iceHorizonGrad = ctx.createLinearGradient(0, horizonY - 40, 0, horizonY + 18);
+    iceHorizonGrad.addColorStop(0, 'rgba(186, 230, 253, 0.1)');
+    iceHorizonGrad.addColorStop(0.6, 'rgba(125, 211, 252, 0.45)');
+    iceHorizonGrad.addColorStop(1, 'rgba(226, 232, 240, 0.85)');
+    ctx.fillStyle = iceHorizonGrad;
+    ctx.fillRect(0, horizonY - 40, this.viewW, 58);
+
+    // 3. 근경 2.5D 설원 바닥
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, horizonY, this.viewW, this.viewH - horizonY);
+    ctx.clip();
+    if (this.assets.snowBg) {
+      const pat = ctx.createPattern(this.assets.snowBg, 'repeat');
+      ctx.save();
+      ctx.translate(-camX, horizonY);
+      ctx.scale(1.1, 0.62);
+      ctx.fillStyle = pat;
+      ctx.fillRect(camX / 1.1, 0, this.viewW / 1.1 + 100, (this.viewH - horizonY) / 0.62 + 100);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(0, horizonY, this.viewW, this.viewH - horizonY);
+    }
+
+    const mistGrad = ctx.createLinearGradient(0, horizonY, 0, horizonY + 75);
+    mistGrad.addColorStop(0, 'rgba(203, 213, 225, 0.72)');
+    mistGrad.addColorStop(1, 'rgba(203, 213, 225, 0)');
+    ctx.fillStyle = mistGrad;
+    ctx.fillRect(0, horizonY, this.viewW, 75);
+    ctx.restore();
+
+    // 눈 위 발자국
+    for (const fs of this.footsteps) {
+      const sx = fs.x - camX;
+      const sy = this._depthToScreenY(fs.depth);
+      const sc = this._depthScale(fs.depth);
+      ctx.fillStyle = `rgba(71, 85, 105, ${0.38 * fs.life})`;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + 2, 10 * sc, 4 * sc, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. 2.5D 깊이 정렬 엔티티
+    const renderList = [];
+
+    for (const ice of this.iceZones) {
+      renderList.push({
+        depth: ice.depth - 0.02,
+        draw: (sc) => {
+          const sx = ice.x - camX;
+          const sy = this._depthToScreenY(ice.depth);
+          ctx.save();
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';
+          ctx.strokeStyle = 'rgba(224, 242, 254, 0.85)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(sx, sy, 68 * sc, 24 * sc, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+          this._drawWorldBadge('🧊 살얼음 주의', sx, sy - 24 * sc, '#7dd3fc');
+        }
+      });
+    }
+
+    renderList.push({
+      depth: this.commBase.depth,
+      draw: (sc) => {
+        const sx = this.commBase.x - camX;
+        const sy = this._depthToScreenY(this.commBase.depth);
+        if (this.assets.commBase) ctx.drawImage(this.assets.commBase, sx - 85 * sc, sy - 135 * sc, 170 * sc, 150 * sc);
+        this._drawWorldBadge('📡 극지 무전 기지', sx, sy - 138 * sc, '#7dd3fc');
+      }
+    });
+
+    renderList.push({
+      depth: this.shelterZone.depth,
+      draw: (sc) => {
+        const sx = this.shelterZone.x - camX;
+        const sy = this._depthToScreenY(this.shelterZone.depth);
+        if (this.missions.shelterBuilt) {
+          const glow = ctx.createRadialGradient(sx, sy - 20 * sc, 10, sx, sy - 20 * sc, 145 * sc);
+          glow.addColorStop(0, 'rgba(251, 146, 60, 0.45)');
+          glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(sx, sy - 20 * sc, 145 * sc, 0, Math.PI * 2);
+          ctx.fill();
+          if (this.assets.shelter) ctx.drawImage(this.assets.shelter, sx - 92 * sc, sy - 125 * sc, 184 * sc, 150 * sc);
+          this._drawWorldBadge('🔥 이글루 대피소', sx, sy - 128 * sc, '#fed7aa');
+        } else {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+          ctx.lineWidth = 3;
+          ctx.setLineDash([10, 8]);
+          ctx.beginPath();
+          ctx.ellipse(sx, sy, 80 * sc, 30 * sc, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.15)';
+          ctx.fill();
+          ctx.restore();
+          this._drawWorldBadge('⛺ 이글루 설치 구역', sx, sy - 34 * sc, '#bae6fd');
+        }
+      }
+    });
+
+    for (const w of this.woods) {
+      if (w.collected) continue;
+      renderList.push({
+        depth: w.depth,
+        draw: (sc) => {
+          const sx = w.x - camX;
+          const sy = this._depthToScreenY(w.depth);
+          if (this.assets.crate) ctx.drawImage(this.assets.crate, sx - 38 * sc, sy - 54 * sc, 76 * sc, 68 * sc);
+          this._drawWorldBadge('🪵 방한 재료', sx, sy - 58 * sc, '#fde68a');
+        }
+      });
+    }
+
+    for (const part of this.parts) {
+      if (part.collected) continue;
+      renderList.push({
+        depth: part.depth,
+        draw: (sc) => {
+          const sx = part.x - camX;
+          const sy = this._depthToScreenY(part.depth);
+          const pulse = 1 + Math.sin(this.elapsedTime * 5) * 0.09;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(sx, sy - 8 * sc, 42 * sc * pulse, 18 * sc * pulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          if (this.assets.crate) ctx.drawImage(this.assets.crate, sx - 42 * sc, sy - 60 * sc, 84 * sc, 74 * sc);
+          this._drawWorldBadge(`📡 ${part.name}`, sx, sy - 64 * sc, '#facc15');
+        }
+      });
+    }
+
+    for (const c of this.caches) {
+      renderList.push({
+        depth: c.depth,
+        draw: (sc) => {
+          const sx = c.x - camX;
+          const sy = this._depthToScreenY(c.depth);
+          ctx.globalAlpha = c.cooldown > 0 ? 0.45 : 1;
+          if (this.assets.foodCrate) ctx.drawImage(this.assets.foodCrate, sx - 34 * sc, sy - 52 * sc, 68 * sc, 60 * sc);
+          ctx.globalAlpha = 1;
+          if (c.cooldown <= 0) this._drawWorldBadge('🍖 보온·식량함', sx, sy - 55 * sc, '#fdba74');
+        }
+      });
+    }
+
+    for (const tree of this.pines) {
+      renderList.push({
+        depth: tree.depth,
+        draw: (sc) => {
+          const sx = tree.x - camX;
+          const sy = this._depthToScreenY(tree.depth);
+          if (this.assets.pineTree) ctx.drawImage(this.assets.pineTree, sx - 68 * sc, sy - 135 * sc, 136 * sc, 145 * sc);
+        }
+      });
+    }
+
+    for (const b of this.bears) {
+      renderList.push({
+        depth: b.depth,
+        draw: (sc) => {
+          const sx = b.x - camX;
+          const sy = this._depthToScreenY(b.depth);
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.scale(b.facing, 1);
+          if (this.assets.polarBear) ctx.drawImage(this.assets.polarBear, -56 * sc, -84 * sc, 112 * sc, 94 * sc);
+          ctx.restore();
+          if (b.aiState === 'telegraph' || b.aiState === 'lunge') {
+            ctx.save();
+            ctx.fillStyle = '#ef4444';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(sx, sy - 98 * sc, 14, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 16px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('!', sx, sy - 97 * sc);
+            ctx.restore();
+          }
+        }
+      });
+    }
+
+    renderList.push({
+      depth: this.player.depth,
+      draw: (sc) => {
+        const p = this.player;
+        const sx = p.x - camX;
+        const sy = this._depthToScreenY(p.depth);
+        const breath = 1 + Math.sin(this.elapsedTime * 2.6) * 0.014;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy + 2, 24 * sc, 8 * sc, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.save();
+        ctx.translate(sx, sy);
+        this._drawAnimatedExplorer(ctx, this.assets.player, 88 * sc, 94 * sc, p.moving, p.walkPhase, p.facing, breath);
+        ctx.restore();
+      }
+    });
+
+    renderList.sort((a, b) => a.depth - b.depth);
+    for (const item of renderList) {
+      item.draw(this._depthScale(item.depth));
+    }
+
+    // 5. 눈발 / 블리자드 이펙트
+    const snowPower = 0.25 + this.blizzardIntensity * 0.75;
+    ctx.fillStyle = `rgba(241, 245, 249, ${0.75 * snowPower})`;
+    for (const sf of this.snowFlakes) {
+      const windPush = this.blizzardIntensity * 1.3;
+      const fx = ((sf.x + this.elapsedTime * (0.06 + windPush) * sf.spd) % 1) * this.viewW;
+      const fy = ((sf.y + this.elapsedTime * (0.22 + this.blizzardIntensity * 0.5) * sf.spd) % 1) * this.viewH;
+      ctx.beginPath();
+      ctx.arc(fx, fy, sf.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (this.blizzardIntensity > 0.02) {
+      ctx.fillStyle = `rgba(203, 213, 225, ${0.38 * this.blizzardIntensity})`;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+    }
+    if (this.freezeIntensity > 0.02) {
+      ctx.fillStyle = `rgba(14, 116, 144, ${0.24 * this.freezeIntensity})`;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+    }
+    if (this.damageFlash > 0.01) {
+      ctx.fillStyle = `rgba(220, 38, 38, ${this.damageFlash * 0.45})`;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+    }
+
+    this._drawObjectiveArrow(camX);
+    this._renderMinimap();
+  }
+
+  _drawObjectiveArrow(camX) {
+    let target = null;
+    let label = '';
+    if (this.missions.stage === 1) {
+      target = this.woods.find((w) => !w.collected);
+      label = '🪵 재료';
+    } else if (this.missions.stage === 2 || this.missions.stage === 5) {
+      target = this.shelterZone;
+      label = '⛺ 이글루';
+    } else if (this.missions.stage === 3) {
+      target = this.parts.find((pt) => !pt.collected);
+      label = target ? `📡 ${target.name}` : '📡 부품';
+    } else if (this.missions.stage === 4) {
+      target = this.commBase;
+      label = '📡 무전 기지';
+    }
+    if (!target) return;
+
+    const tx = target.x - camX;
+    const ty = this._depthToScreenY(target.depth) - 45;
+    if (tx >= 70 && tx <= this.viewW - 70 && ty >= 95 && ty <= this.viewH - 95) return;
+
+    const cx = this.viewW / 2;
+    const cy = this.viewH / 2;
+    const ang = Math.atan2(ty - cy, tx - cx);
+    const padX = this.viewW / 2 - 58;
+    const padY = this.viewH / 2 - 92;
+    const ax = cx + Math.max(-padX, Math.min(padX, Math.cos(ang) * padX));
+    const ay = cy + Math.max(-padY, Math.min(padY, Math.sin(ang) * padY));
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.save();
+    ctx.rotate(ang);
+    ctx.fillStyle = '#38bdf8';
+    ctx.strokeStyle = '#07111e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(18, 0);
+    ctx.lineTo(-10, -11);
+    ctx.lineTo(-5, 0);
+    ctx.lineTo(-10, 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    this._drawWorldBadge(label, 0, -18, '#7dd3fc');
+    ctx.restore();
+  }
+
+  _renderMinimap() {
+    const m = this.mctx;
+    const w = this.minimap.width;
+    const h = this.minimap.height;
+    const sx = w / WORLD_W;
+    const mapY = (d) => 20 + d * (h - 24);
+
+    m.clearRect(0, 0, w, h);
+    m.fillStyle = '#0f172a';
+    m.fillRect(0, 0, w, h);
+
+    m.fillStyle = '#38bdf8';
+    m.fillRect(0, 0, w, 16);
+
+    m.fillStyle = 'rgba(125, 211, 252, 0.45)';
+    for (const ice of this.iceZones) {
+      m.beginPath();
+      m.arc(ice.x * sx, mapY(ice.depth), 3.2, 0, Math.PI * 2);
+      m.fill();
+    }
+
+    m.fillStyle = '#1e3a8a';
+    for (const tree of this.pines) {
+      m.fillRect(tree.x * sx - 1.5, mapY(tree.depth) - 1.5, 3, 3);
+    }
+
+    m.fillStyle = '#fb923c';
+    for (const c of this.caches) {
+      if (c.cooldown <= 0) m.fillRect(c.x * sx - 1.5, mapY(c.depth) - 1.5, 3, 3);
+    }
+
+    m.fillStyle = '#fde047';
+    for (const wd of this.woods) {
+      if (!wd.collected) m.fillRect(wd.x * sx - 2, mapY(wd.depth) - 2, 4, 4);
+    }
+
+    m.fillStyle = this.missions.shelterBuilt ? '#f97316' : '#38bdf8';
+    m.beginPath();
+    m.arc(this.shelterZone.x * sx, mapY(this.shelterZone.depth), 4.2, 0, Math.PI * 2);
+    m.fill();
+
+    m.fillStyle = '#7dd3fc';
+    m.fillRect(this.commBase.x * sx - 4, 14, 8, 6);
+
+    m.fillStyle = '#facc15';
+    for (const part of this.parts) {
+      if (!part.collected) {
+        m.beginPath();
+        m.arc(part.x * sx, mapY(part.depth), 3.4, 0, Math.PI * 2);
+        m.fill();
+      }
+    }
+
+    m.fillStyle = '#ef4444';
+    for (const b of this.bears) {
+      m.beginPath();
+      m.arc(b.x * sx, mapY(b.depth), 2.6, 0, Math.PI * 2);
+      m.fill();
+    }
+
+    m.fillStyle = '#ffffff';
+    m.beginPath();
+    m.arc(this.player.x * sx, mapY(this.player.depth), 4, 0, Math.PI * 2);
+    m.fill();
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  new SnowSurvivalGame();
+});
