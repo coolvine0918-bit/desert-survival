@@ -206,7 +206,8 @@ class RainforestSurvivalGame {
   }
 
   _resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    const dpr = Math.min(window.devicePixelRatio || 1, isTouch ? 1.25 : 2);
     this.viewW = window.innerWidth;
     this.viewH = window.innerHeight;
     this.canvas.width = Math.floor(this.viewW * dpr);
@@ -216,6 +217,7 @@ class RainforestSurvivalGame {
 
   async _init() {
     this.assets = await loadAssets();
+    this.groundPattern = this.assets.jungleBg ? this.ctx.createPattern(this.assets.jungleBg, 'repeat') : null;
     this._resetWorld();
     this.state = 'menu';
     this._render();
@@ -607,6 +609,7 @@ class RainforestSurvivalGame {
     }
 
     for (const tree of this.fruitTrees) {
+      if (!inViewX(tree.x)) continue;
       if (tree.cooldown <= 0 && this._dist25D(p.x, p.depth, tree.x, tree.depth) < 95) {
         return { type: 'fruit', obj: tree, label: '과일 따기' };
       }
@@ -801,6 +804,7 @@ class RainforestSurvivalGame {
 
     // 대나무 장애물 충돌
     for (const b of this.bamboos) {
+      if (!inViewX(b.x)) continue;
       const dx = p.x - b.x;
       const dy = (p.depth - b.depth) * 320;
       const dist = Math.hypot(dx, dy);
@@ -828,6 +832,7 @@ class RainforestSurvivalGame {
 
     // 5. 재규어 순찰 & 돌진 예고(!) + 덮치기
     for (const j of this.jaguars) {
+      if (!inViewX(j.x)) continue;
       const dPlayer = this._dist25D(p.x, p.depth, j.x, j.depth);
       const prevX = j.x;
 
@@ -1015,7 +1020,12 @@ class RainforestSurvivalGame {
     const ctx = this.ctx;
     ctx.save();
     ctx.font = 'bold 12px Pretendard, sans-serif';
-    const w = Math.max(82, ctx.measureText(text).width + 20);
+    if (!this._badgeWidthCache) this._badgeWidthCache = new Map();
+    let w = this._badgeWidthCache.get(text);
+    if (w === undefined) {
+      w = Math.max(82, ctx.measureText(text).width + 20);
+      this._badgeWidthCache.set(text, w);
+    }
     ctx.fillStyle = 'rgba(6, 16, 10, 0.84)';
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
     ctx.lineWidth = 1;
@@ -1104,6 +1114,7 @@ class RainforestSurvivalGame {
     const ctx = this.ctx;
     const camX = Math.max(0, Math.min(WORLD_W - this.viewW, this.player.x - this.viewW / 2));
     const horizonY = this.viewH * GROUND_TOP_RATIO;
+    const inViewX = (x, pad = 200) => x + pad >= camX && x - pad <= camX + this.viewW;
 
     ctx.clearRect(0, 0, this.viewW, this.viewH);
 
@@ -1135,12 +1146,11 @@ class RainforestSurvivalGame {
     ctx.beginPath();
     ctx.rect(0, horizonY, this.viewW, this.viewH - horizonY);
     ctx.clip();
-    if (this.assets.jungleBg) {
-      const pat = ctx.createPattern(this.assets.jungleBg, 'repeat');
+    if (this.groundPattern) {
       ctx.save();
       ctx.translate(-camX, horizonY);
       ctx.scale(1.1, 0.62); // 2.5D 원근감 압축
-      ctx.fillStyle = pat;
+      ctx.fillStyle = this.groundPattern;
       ctx.fillRect(camX / 1.1, 0, this.viewW / 1.1 + 100, (this.viewH - horizonY) / 0.62 + 100);
       ctx.restore();
     } else {
@@ -1158,6 +1168,7 @@ class RainforestSurvivalGame {
 
     // 발자국 이펙트
     for (const fs of this.footsteps) {
+      if (!inViewX(fs.x, 40)) continue;
       const sx = fs.x - camX;
       const sy = this._depthToScreenY(fs.depth);
       const sc = this._depthScale(fs.depth);
@@ -1171,6 +1182,7 @@ class RainforestSurvivalGame {
     const renderList = [];
 
     for (const s of this.swamps) {
+      if (!inViewX(s.x)) continue;
       renderList.push({
         depth: s.depth - 0.02,
         draw: (sc) => {
@@ -1181,52 +1193,56 @@ class RainforestSurvivalGame {
       });
     }
 
-    renderList.push({
-      depth: this.raftDock.depth,
-      draw: (sc) => {
-        const sx = this.raftDock.x - camX;
-        const sy = this._depthToScreenY(this.raftDock.depth);
-        if (this.assets.raftDock) ctx.drawImage(this.assets.raftDock, sx - 90 * sc, sy - 110 * sc, 180 * sc, 145 * sc);
-        this._drawWorldBadge('🛶 강가 선착장 (뗏목)', sx, sy - 112 * sc, '#7dd3fc');
-        if (this.missions.stage === 4) drawGuideMarker(ctx, sx, sy - 132 * sc, this.elapsedTime, '#facc15', '여기를 터치!');
-      }
-    });
-
-    renderList.push({
-      depth: this.shelterZone.depth,
-      draw: (sc) => {
-        const sx = this.shelterZone.x - camX;
-        const sy = this._depthToScreenY(this.shelterZone.depth);
-        if (this.missions.shelterBuilt) {
-          const glow = ctx.createRadialGradient(sx, sy - 20 * sc, 10, sx, sy - 20 * sc, 140 * sc);
-          glow.addColorStop(0, 'rgba(251, 146, 60, 0.42)');
-          glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
-          ctx.fillStyle = glow;
-          ctx.beginPath();
-          ctx.arc(sx, sy - 20 * sc, 140 * sc, 0, Math.PI * 2);
-          ctx.fill();
-          if (this.assets.shelter) ctx.drawImage(this.assets.shelter, sx - 92 * sc, sy - 125 * sc, 184 * sc, 155 * sc);
-          this._drawWorldBadge('🔥 고상 쉼터 (대피소)', sx, sy - 128 * sc, '#fed7aa');
-          if (this.missions.stage === 5) drawGuideMarker(ctx, sx, sy - 148 * sc, this.elapsedTime, '#fb923c', '여기로 대피!');
-        } else {
-          ctx.save();
-          ctx.strokeStyle = 'rgba(110, 231, 183, 0.8)';
-          ctx.lineWidth = 3;
-          ctx.setLineDash([10, 8]);
-          ctx.beginPath();
-          ctx.ellipse(sx, sy, 80 * sc, 30 * sc, 0, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
-          ctx.fill();
-          ctx.restore();
-          this._drawWorldBadge('⛺ 고상 쉼터 설치 구역', sx, sy - 34 * sc, '#6ee7b7');
-          if (this.missions.stage === 2) drawGuideMarker(ctx, sx, sy - 54 * sc, this.elapsedTime, '#facc15', '여기를 터치!');
+    if (inViewX(this.raftDock.x)) {
+      renderList.push({
+        depth: this.raftDock.depth,
+        draw: (sc) => {
+          const sx = this.raftDock.x - camX;
+          const sy = this._depthToScreenY(this.raftDock.depth);
+          if (this.assets.raftDock) ctx.drawImage(this.assets.raftDock, sx - 90 * sc, sy - 110 * sc, 180 * sc, 145 * sc);
+          this._drawWorldBadge('🛶 강가 선착장 (뗏목)', sx, sy - 112 * sc, '#7dd3fc');
+          if (this.missions.stage === 4) drawGuideMarker(ctx, sx, sy - 132 * sc, this.elapsedTime, '#facc15', '여기를 터치!');
         }
-      }
-    });
+      });
+    }
+
+    if (inViewX(this.shelterZone.x)) {
+      renderList.push({
+        depth: this.shelterZone.depth,
+        draw: (sc) => {
+          const sx = this.shelterZone.x - camX;
+          const sy = this._depthToScreenY(this.shelterZone.depth);
+          if (this.missions.shelterBuilt) {
+            const glow = ctx.createRadialGradient(sx, sy - 20 * sc, 10, sx, sy - 20 * sc, 140 * sc);
+            glow.addColorStop(0, 'rgba(251, 146, 60, 0.42)');
+            glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(sx, sy - 20 * sc, 140 * sc, 0, Math.PI * 2);
+            ctx.fill();
+            if (this.assets.shelter) ctx.drawImage(this.assets.shelter, sx - 92 * sc, sy - 125 * sc, 184 * sc, 155 * sc);
+            this._drawWorldBadge('🔥 고상 쉼터 (대피소)', sx, sy - 128 * sc, '#fed7aa');
+            if (this.missions.stage === 5) drawGuideMarker(ctx, sx, sy - 148 * sc, this.elapsedTime, '#fb923c', '여기로 대피!');
+          } else {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(110, 231, 183, 0.8)';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([10, 8]);
+            ctx.beginPath();
+            ctx.ellipse(sx, sy, 80 * sc, 30 * sc, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
+            ctx.fill();
+            ctx.restore();
+            this._drawWorldBadge('⛺ 고상 쉼터 설치 구역', sx, sy - 34 * sc, '#6ee7b7');
+            if (this.missions.stage === 2) drawGuideMarker(ctx, sx, sy - 54 * sc, this.elapsedTime, '#facc15', '여기를 터치!');
+          }
+        }
+      });
+    }
 
     for (const w of this.woods) {
-      if (w.collected) continue;
+      if (w.collected || !inViewX(w.x)) continue;
       renderList.push({
         depth: w.depth,
         draw: (sc) => {
@@ -1240,7 +1256,7 @@ class RainforestSurvivalGame {
     }
 
     for (const part of this.parts) {
-      if (part.collected) continue;
+      if (part.collected || !inViewX(part.x)) continue;
       renderList.push({
         depth: part.depth,
         draw: (sc) => {
@@ -1271,6 +1287,7 @@ class RainforestSurvivalGame {
     }
 
     for (const tree of this.fruitTrees) {
+      if (!inViewX(tree.x)) continue;
       renderList.push({
         depth: tree.depth,
         draw: (sc) => {
@@ -1285,6 +1302,7 @@ class RainforestSurvivalGame {
     }
 
     for (const h of this.herbs) {
+      if (!inViewX(h.x)) continue;
       renderList.push({
         depth: h.depth,
         draw: (sc) => {
@@ -1299,6 +1317,7 @@ class RainforestSurvivalGame {
     }
 
     for (const b of this.bamboos) {
+      if (!inViewX(b.x)) continue;
       renderList.push({
         depth: b.depth,
         draw: (sc) => {
@@ -1310,6 +1329,7 @@ class RainforestSurvivalGame {
     }
 
     for (const j of this.jaguars) {
+      if (!inViewX(j.x)) continue;
       renderList.push({
         depth: j.depth,
         draw: (sc) => {
@@ -1439,7 +1459,10 @@ class RainforestSurvivalGame {
     }
 
     this._drawObjectiveArrow(camX);
-    this._renderMinimap();
+    this._renderFrame = (this._renderFrame || 0) + 1;
+    if (this._renderFrame % 3 === 1) {
+      this._renderMinimap();
+    }
   }
 
   _drawObjectiveArrow(camX) {
@@ -1507,6 +1530,7 @@ class RainforestSurvivalGame {
     // 대나무 숲
     m.fillStyle = 'rgba(22, 101, 52, 0.85)';
     for (const b of this.bamboos) {
+      if (!inViewX(b.x)) continue;
       m.fillRect(b.x * sx - 1.5, mapY(b.depth) - 1.5, 3, 3);
     }
 
@@ -1548,6 +1572,7 @@ class RainforestSurvivalGame {
     // 재규어 (위험 표시)
     m.fillStyle = '#ef4444';
     for (const j of this.jaguars) {
+      if (!inViewX(j.x)) continue;
       m.beginPath();
       m.arc(j.x * sx, mapY(j.depth), 2.6, 0, Math.PI * 2);
       m.fill();

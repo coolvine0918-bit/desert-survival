@@ -4,10 +4,10 @@
 const ASSET_MANIFEST = {
   desertBg: { src: 'assets/desert-bg.jpg', cutout: false },
   player: { src: 'assets/player.jpg', cutout: true },
-  oasis: { src: 'assets/oasis.jpg', cutout: true },
+  oasis: { src: 'assets/oasis.jpg', cutout: true, maxSize: 320 },
   rock: { src: 'assets/rock.jpg', cutout: true },
-  shelter: { src: 'assets/shelter.jpg', cutout: true },
-  commTower: { src: 'assets/comm-tower.jpg', cutout: true },
+  shelter: { src: 'assets/shelter.jpg', cutout: true, maxSize: 320 },
+  commTower: { src: 'assets/comm-tower.jpg', cutout: true, maxSize: 320 },
   cactus: { src: 'assets/cactus.jpg', cutout: true },
   crate: { src: 'assets/crate.jpg', cutout: true },
   snake: { src: 'assets/snake.jpg', cutout: true },
@@ -20,15 +20,19 @@ function isNearWhite(r, g, b, threshold = 220, maxDiff = 34) {
   return min >= threshold && (max - min) <= maxDiff;
 }
 
-function cutoutWhiteBackground(img) {
-  const canvas = document.createElement('canvas');
-  canvas.width = img.naturalWidth || img.width;
-  canvas.height = img.naturalHeight || img.height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0);
+function cutoutWhiteBackground(img, maxSize = 256) {
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  const scale = Math.min(1, maxSize / Math.max(natW, natH));
+  const w = Math.max(1, Math.round(natW * scale));
+  const h = Math.max(1, Math.round(natH * scale));
 
-  const w = canvas.width;
-  const h = canvas.height;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, w, h);
+
   const imageData = ctx.getImageData(0, 0, w, h);
   const data = imageData.data;
 
@@ -103,8 +107,8 @@ function cutoutWhiteBackground(img) {
       }
     }
 
-    // 25픽셀 이상인 흰색 덩어리는 갇힌 배경으로 간주해 투명화
-    if (comp.length >= 25) {
+    // 4픽셀 이상인 흰색 덩어리는 갇힌 배경으로 간주해 투명화
+    if (comp.length >= 4) {
       for (const idx of comp) {
         visited[idx] = 1;
         data[idx * 4 + 3] = 0;
@@ -136,7 +140,11 @@ function cutoutWhiteBackground(img) {
   }
 
   ctx.putImageData(imageData, 0, 0);
-  return canvas;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  out.getContext('2d').drawImage(canvas, 0, 0);
+  return out;
 }
 
 function createLifeRaftSprite() {
@@ -252,7 +260,7 @@ export async function loadAssets() {
         new Promise((resolve) => {
           const img = new Image();
           img.onload = () => {
-            loaded[key] = meta.cutout ? cutoutWhiteBackground(img) : img;
+            loaded[key] = meta.cutout ? cutoutWhiteBackground(img, meta.maxSize) : img;
             resolve();
           };
           img.onerror = () => {

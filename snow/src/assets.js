@@ -2,15 +2,15 @@
  * 설원 생존 작전 실사 이미지(.png) 로더 & 자동 배경 투명화
  */
 const ASSET_MANIFEST = {
-  bgFar: { src: 'assets/bg-far.png', cutout: false },
-  snowBg: { src: 'assets/snow-bg.png', cutout: false },
-  player: { src: 'assets/player.png', cutout: true },
-  shelter: { src: 'assets/shelter.png', cutout: true },
-  commBase: { src: 'assets/comm-base.png', cutout: true },
-  crate: { src: 'assets/crate.png', cutout: true },
-  foodCrate: { src: 'assets/food-crate.png', cutout: true },
-  pineTree: { src: 'assets/pine-tree.png', cutout: true },
-  polarBear: { src: 'assets/pola-bear.png', cutout: true }
+  bgFar: { src: 'assets/bg-far.jpg', cutout: false },
+  snowBg: { src: 'assets/snow-bg.jpg', cutout: false },
+  player: { src: 'assets/player.jpg', cutout: true },
+  shelter: { src: 'assets/shelter.jpg', cutout: true, maxSize: 320 },
+  commBase: { src: 'assets/comm-base.jpg', cutout: true, maxSize: 320 },
+  crate: { src: 'assets/crate.jpg', cutout: true },
+  foodCrate: { src: 'assets/food-crate.jpg', cutout: true },
+  pineTree: { src: 'assets/pine-tree.jpg', cutout: true },
+  polarBear: { src: 'assets/pola-bear.jpg', cutout: true }
 };
 
 function isNearWhite(r, g, b, threshold = 224, maxDiff = 32) {
@@ -19,15 +19,19 @@ function isNearWhite(r, g, b, threshold = 224, maxDiff = 32) {
   return min >= threshold && (max - min) <= maxDiff;
 }
 
-function cutoutWhiteBackground(img) {
-  const canvas = document.createElement('canvas');
-  canvas.width = img.naturalWidth || img.width;
-  canvas.height = img.naturalHeight || img.height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0);
+function cutoutWhiteBackground(img, maxSize = 256) {
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  const scale = Math.min(1, maxSize / Math.max(natW, natH));
+  const w = Math.max(1, Math.round(natW * scale));
+  const h = Math.max(1, Math.round(natH * scale));
 
-  const w = canvas.width;
-  const h = canvas.height;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, w, h);
+
   const imageData = ctx.getImageData(0, 0, w, h);
   const data = imageData.data;
 
@@ -86,7 +90,11 @@ function cutoutWhiteBackground(img) {
   }
 
   ctx.putImageData(imageData, 0, 0);
-  return canvas;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  out.getContext('2d').drawImage(canvas, 0, 0);
+  return out;
 }
 
 export function loadAssets() {
@@ -96,7 +104,7 @@ export function loadAssets() {
   const promises = entries.map(([key, cfg]) => new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      assets[key] = cfg.cutout ? cutoutWhiteBackground(img) : img;
+      assets[key] = cfg.cutout ? cutoutWhiteBackground(img, cfg.maxSize) : img;
       resolve();
     };
     img.onerror = () => {

@@ -186,7 +186,8 @@ class SnowSurvivalGame {
   }
 
   _resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    const dpr = Math.min(window.devicePixelRatio || 1, isTouch ? 1.25 : 2);
     this.viewW = window.innerWidth;
     this.viewH = window.innerHeight;
     this.canvas.width = Math.floor(this.viewW * dpr);
@@ -196,6 +197,7 @@ class SnowSurvivalGame {
 
   async _init() {
     this.assets = await loadAssets();
+    this.groundPattern = this.assets.snowBg ? this.ctx.createPattern(this.assets.snowBg, 'repeat') : null;
     this._resetWorld();
     this.state = 'menu';
     this._render();
@@ -433,13 +435,13 @@ class SnowSurvivalGame {
 
     if (victory) {
       this.sound.playVictory();
-      this.ui.endHeroMedia.style.backgroundImage = "url('assets/ui-victory.png')";
+      this.ui.endHeroMedia.style.backgroundImage = "url('assets/ui-victory.jpg')";
       this.ui.endTag.textContent = 'MISSION COMPLETE';
       this.ui.endTitle.textContent = '극지 탈출 성공!';
       this.ui.endDesc.textContent = '거센 극지 눈보라를 버텨내고 구조 헬기 호출에 성공했습니다!';
     } else {
       this.sound.playGameOver();
-      this.ui.endHeroMedia.style.backgroundImage = "url('assets/ui-defeat.png')";
+      this.ui.endHeroMedia.style.backgroundImage = "url('assets/ui-defeat.jpg')";
       this.ui.endTag.textContent = 'MISSION FAILED';
       this.ui.endTitle.textContent = '생존 실패';
       this.ui.endDesc.textContent = reason || '혹한과 저체온증으로 쓰러졌습니다.';
@@ -560,6 +562,7 @@ class SnowSurvivalGame {
     }
 
     for (const c of this.caches) {
+      if (!inViewX(c.x)) continue;
       if (c.cooldown <= 0 && this._dist25D(p.x, p.depth, c.x, c.depth) < 90) {
         return { type: 'cache', obj: c, label: '보급함 열기' };
       }
@@ -711,6 +714,7 @@ class SnowSurvivalGame {
     }
 
     for (const tree of this.pines) {
+      if (!inViewX(tree.x)) continue;
       const dx = p.x - tree.x;
       const dy = (p.depth - tree.depth) * 320;
       const dist = Math.hypot(dx, dy);
@@ -738,6 +742,7 @@ class SnowSurvivalGame {
     if (p.food <= 0) p.hp -= 3.2 * dt;
 
     for (const b of this.bears) {
+      if (!inViewX(b.x)) continue;
       const dPlayer = this._dist25D(p.x, p.depth, b.x, b.depth);
       const prevX = b.x;
 
@@ -925,7 +930,12 @@ class SnowSurvivalGame {
     const ctx = this.ctx;
     ctx.save();
     ctx.font = 'bold 12px Pretendard, sans-serif';
-    const w = Math.max(82, ctx.measureText(text).width + 20);
+    if (!this._badgeWidthCache) this._badgeWidthCache = new Map();
+    let w = this._badgeWidthCache.get(text);
+    if (w === undefined) {
+      w = Math.max(82, ctx.measureText(text).width + 20);
+      this._badgeWidthCache.set(text, w);
+    }
     ctx.fillStyle = 'rgba(7, 17, 30, 0.85)';
     ctx.strokeStyle = 'rgba(125, 211, 252, 0.25)';
     ctx.lineWidth = 1;
@@ -1005,6 +1015,7 @@ class SnowSurvivalGame {
     const ctx = this.ctx;
     const camX = Math.max(0, Math.min(WORLD_W - this.viewW, this.player.x - this.viewW / 2));
     const horizonY = this.viewH * GROUND_TOP_RATIO;
+    const inViewX = (x, pad = 200) => x + pad >= camX && x - pad <= camX + this.viewW;
 
     ctx.clearRect(0, 0, this.viewW, this.viewH);
 
@@ -1024,12 +1035,11 @@ class SnowSurvivalGame {
     ctx.beginPath();
     ctx.rect(0, horizonY, this.viewW, this.viewH - horizonY);
     ctx.clip();
-    if (this.assets.snowBg) {
-      const pat = ctx.createPattern(this.assets.snowBg, 'repeat');
+    if (this.groundPattern) {
       ctx.save();
       ctx.translate(-camX, horizonY);
       ctx.scale(1.1, 0.62);
-      ctx.fillStyle = pat;
+      ctx.fillStyle = this.groundPattern;
       ctx.fillRect(camX / 1.1, 0, this.viewW / 1.1 + 100, (this.viewH - horizonY) / 0.62 + 100);
       ctx.restore();
     } else {
@@ -1046,6 +1056,7 @@ class SnowSurvivalGame {
 
     // 눈 위 발자국
     for (const fs of this.footsteps) {
+      if (!inViewX(fs.x, 40)) continue;
       const sx = fs.x - camX;
       const sy = this._depthToScreenY(fs.depth);
       const sc = this._depthScale(fs.depth);
@@ -1059,6 +1070,7 @@ class SnowSurvivalGame {
     const renderList = [];
 
     for (const ice of this.iceZones) {
+      if (!inViewX(ice.x)) continue;
       renderList.push({
         depth: ice.depth - 0.02,
         draw: (sc) => {
@@ -1078,52 +1090,56 @@ class SnowSurvivalGame {
       });
     }
 
-    renderList.push({
-      depth: this.commBase.depth,
-      draw: (sc) => {
-        const sx = this.commBase.x - camX;
-        const sy = this._depthToScreenY(this.commBase.depth);
-        if (this.assets.commBase) ctx.drawImage(this.assets.commBase, sx - 85 * sc, sy - 135 * sc, 170 * sc, 150 * sc);
-        this._drawWorldBadge('📡 극지 무전 기지', sx, sy - 138 * sc, '#7dd3fc');
-        if (this.missions.stage === 4) drawGuideMarker(ctx, sx, sy - 158 * sc, this.elapsedTime, '#facc15', '여기를 터치!');
-      }
-    });
-
-    renderList.push({
-      depth: this.shelterZone.depth,
-      draw: (sc) => {
-        const sx = this.shelterZone.x - camX;
-        const sy = this._depthToScreenY(this.shelterZone.depth);
-        if (this.missions.shelterBuilt) {
-          const glow = ctx.createRadialGradient(sx, sy - 20 * sc, 10, sx, sy - 20 * sc, 145 * sc);
-          glow.addColorStop(0, 'rgba(251, 146, 60, 0.45)');
-          glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
-          ctx.fillStyle = glow;
-          ctx.beginPath();
-          ctx.arc(sx, sy - 20 * sc, 145 * sc, 0, Math.PI * 2);
-          ctx.fill();
-          if (this.assets.shelter) ctx.drawImage(this.assets.shelter, sx - 92 * sc, sy - 125 * sc, 184 * sc, 150 * sc);
-          this._drawWorldBadge('🔥 이글루 대피소', sx, sy - 128 * sc, '#fed7aa');
-          if (this.missions.stage === 5) drawGuideMarker(ctx, sx, sy - 148 * sc, this.elapsedTime, '#fb923c', '여기로 대피!');
-        } else {
-          ctx.save();
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
-          ctx.lineWidth = 3;
-          ctx.setLineDash([10, 8]);
-          ctx.beginPath();
-          ctx.ellipse(sx, sy, 80 * sc, 30 * sc, 0, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.15)';
-          ctx.fill();
-          ctx.restore();
-          this._drawWorldBadge('⛺ 이글루 설치 구역', sx, sy - 34 * sc, '#bae6fd');
-          if (this.missions.stage === 2) drawGuideMarker(ctx, sx, sy - 54 * sc, this.elapsedTime, '#facc15', '여기를 터치!');
+    if (inViewX(this.commBase.x)) {
+      renderList.push({
+        depth: this.commBase.depth,
+        draw: (sc) => {
+          const sx = this.commBase.x - camX;
+          const sy = this._depthToScreenY(this.commBase.depth);
+          if (this.assets.commBase) ctx.drawImage(this.assets.commBase, sx - 85 * sc, sy - 135 * sc, 170 * sc, 150 * sc);
+          this._drawWorldBadge('📡 극지 무전 기지', sx, sy - 138 * sc, '#7dd3fc');
+          if (this.missions.stage === 4) drawGuideMarker(ctx, sx, sy - 158 * sc, this.elapsedTime, '#facc15', '여기를 터치!');
         }
-      }
-    });
+      });
+    }
+
+    if (inViewX(this.shelterZone.x)) {
+      renderList.push({
+        depth: this.shelterZone.depth,
+        draw: (sc) => {
+          const sx = this.shelterZone.x - camX;
+          const sy = this._depthToScreenY(this.shelterZone.depth);
+          if (this.missions.shelterBuilt) {
+            const glow = ctx.createRadialGradient(sx, sy - 20 * sc, 10, sx, sy - 20 * sc, 145 * sc);
+            glow.addColorStop(0, 'rgba(251, 146, 60, 0.45)');
+            glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(sx, sy - 20 * sc, 145 * sc, 0, Math.PI * 2);
+            ctx.fill();
+            if (this.assets.shelter) ctx.drawImage(this.assets.shelter, sx - 92 * sc, sy - 125 * sc, 184 * sc, 150 * sc);
+            this._drawWorldBadge('🔥 이글루 대피소', sx, sy - 128 * sc, '#fed7aa');
+            if (this.missions.stage === 5) drawGuideMarker(ctx, sx, sy - 148 * sc, this.elapsedTime, '#fb923c', '여기로 대피!');
+          } else {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([10, 8]);
+            ctx.beginPath();
+            ctx.ellipse(sx, sy, 80 * sc, 30 * sc, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.15)';
+            ctx.fill();
+            ctx.restore();
+            this._drawWorldBadge('⛺ 이글루 설치 구역', sx, sy - 34 * sc, '#bae6fd');
+            if (this.missions.stage === 2) drawGuideMarker(ctx, sx, sy - 54 * sc, this.elapsedTime, '#facc15', '여기를 터치!');
+          }
+        }
+      });
+    }
 
     for (const w of this.woods) {
-      if (w.collected) continue;
+      if (w.collected || !inViewX(w.x)) continue;
       renderList.push({
         depth: w.depth,
         draw: (sc) => {
@@ -1137,7 +1153,7 @@ class SnowSurvivalGame {
     }
 
     for (const part of this.parts) {
-      if (part.collected) continue;
+      if (part.collected || !inViewX(part.x)) continue;
       renderList.push({
         depth: part.depth,
         draw: (sc) => {
@@ -1168,6 +1184,7 @@ class SnowSurvivalGame {
     }
 
     for (const c of this.caches) {
+      if (!inViewX(c.x)) continue;
       renderList.push({
         depth: c.depth,
         draw: (sc) => {
@@ -1182,6 +1199,7 @@ class SnowSurvivalGame {
     }
 
     for (const tree of this.pines) {
+      if (!inViewX(tree.x)) continue;
       renderList.push({
         depth: tree.depth,
         draw: (sc) => {
@@ -1193,6 +1211,7 @@ class SnowSurvivalGame {
     }
 
     for (const b of this.bears) {
+      if (!inViewX(b.x)) continue;
       renderList.push({
         depth: b.depth,
         draw: (sc) => {
@@ -1280,7 +1299,10 @@ class SnowSurvivalGame {
     }
 
     this._drawObjectiveArrow(camX);
-    this._renderMinimap();
+    this._renderFrame = (this._renderFrame || 0) + 1;
+    if (this._renderFrame % 3 === 1) {
+      this._renderMinimap();
+    }
   }
 
   _drawObjectiveArrow(camX) {
@@ -1345,11 +1367,13 @@ class SnowSurvivalGame {
 
     m.fillStyle = '#1e3a8a';
     for (const tree of this.pines) {
+      if (!inViewX(tree.x)) continue;
       m.fillRect(tree.x * sx - 1.5, mapY(tree.depth) - 1.5, 3, 3);
     }
 
     m.fillStyle = '#fb923c';
     for (const c of this.caches) {
+      if (!inViewX(c.x)) continue;
       if (c.cooldown <= 0) m.fillRect(c.x * sx - 1.5, mapY(c.depth) - 1.5, 3, 3);
     }
 
@@ -1377,6 +1401,7 @@ class SnowSurvivalGame {
 
     m.fillStyle = '#ef4444';
     for (const b of this.bears) {
+      if (!inViewX(b.x)) continue;
       m.beginPath();
       m.arc(b.x * sx, mapY(b.depth), 2.6, 0, Math.PI * 2);
       m.fill();

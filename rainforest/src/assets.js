@@ -6,8 +6,8 @@ const ASSET_MANIFEST = {
   uiHero: { src: 'assets/ui-hero.jpg', cutout: false },
   jungleBg: { src: 'assets/jungle-bg.jpg', cutout: false },
   player: { src: 'assets/player.jpg', cutout: true },
-  shelter: { src: 'assets/shelter.jpg', cutout: true },
-  raftDock: { src: 'assets/raft-dock.jpg', cutout: true },
+  shelter: { src: 'assets/shelter.jpg', cutout: true, maxSize: 320 },
+  raftDock: { src: 'assets/raft-dock.jpg', cutout: true, maxSize: 320 },
   bamboo: { src: 'assets/bamboo.jpg', cutout: true },
   fruitTree: { src: 'assets/fruit-tree.jpg', cutout: true },
   herb: { src: 'assets/herb.jpg', cutout: true },
@@ -22,15 +22,19 @@ function isNearWhite(r, g, b, threshold = 220, maxDiff = 34) {
   return min >= threshold && (max - min) <= maxDiff;
 }
 
-function cutoutWhiteBackground(img) {
-  const canvas = document.createElement('canvas');
-  canvas.width = img.naturalWidth || img.width;
-  canvas.height = img.naturalHeight || img.height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0);
+function cutoutWhiteBackground(img, maxSize = 256) {
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  const scale = Math.min(1, maxSize / Math.max(natW, natH));
+  const w = Math.max(1, Math.round(natW * scale));
+  const h = Math.max(1, Math.round(natH * scale));
 
-  const w = canvas.width;
-  const h = canvas.height;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, w, h);
+
   const imageData = ctx.getImageData(0, 0, w, h);
   const data = imageData.data;
 
@@ -90,7 +94,11 @@ function cutoutWhiteBackground(img) {
   }
 
   ctx.putImageData(imageData, 0, 0);
-  return canvas;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  out.getContext('2d').drawImage(canvas, 0, 0);
+  return out;
 }
 
 export function loadAssets() {
@@ -100,7 +108,7 @@ export function loadAssets() {
   const promises = entries.map(([key, cfg]) => new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      assets[key] = cfg.cutout ? cutoutWhiteBackground(img) : img;
+      assets[key] = cfg.cutout ? cutoutWhiteBackground(img, cfg.maxSize) : img;
       resolve();
     };
     img.onerror = () => {

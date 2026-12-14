@@ -339,7 +339,8 @@ class DesertSurvivalGame {
   }
 
   _resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    const dpr = Math.min(window.devicePixelRatio || 1, isTouch ? 1.25 : 2);
     this.viewW = window.innerWidth;
     this.viewH = window.innerHeight;
     this.canvas.width = Math.floor(this.viewW * dpr);
@@ -1297,6 +1298,8 @@ class DesertSurvivalGame {
 
     const camX = Math.max(0, Math.min(WORLD_W - vw, this.player.x - vw / 2)) + shakeX;
     const camY = Math.max(0, Math.min(WORLD_H - vh, this.player.y - vh / 2)) + shakeY;
+    const inView = (x, y, pad = 180) =>
+      x + pad >= camX && x - pad <= camX + vw && y + pad >= camY && y - pad <= camY + vh;
 
     ctx.clearRect(0, 0, vw, vh);
     ctx.save();
@@ -1307,6 +1310,7 @@ class DesertSurvivalGame {
 
     // 2. 모래늪 함정 (지면 밀착 - 타원 원근)
     for (const q of this.quicksands) {
+      if (!inView(q.x, q.y)) continue;
       ctx.save();
       ctx.translate(q.x, q.y);
       ctx.scale(1, 0.74);
@@ -1316,6 +1320,7 @@ class DesertSurvivalGame {
 
     // 3. 모래 위 발자국
     for (const fp of this.footprints) {
+      if (!inView(fp.x, fp.y, 40)) continue;
       ctx.save();
       ctx.translate(fp.x, fp.y);
       ctx.rotate(fp.angle);
@@ -1335,6 +1340,7 @@ class DesertSurvivalGame {
     // 4. 그늘 / 고지대 안전 영역 및 설치 가이드 (바닥 레이어)
     const showHighGround = this.missions.floodState !== 'calm';
     for (const r of this.rocks) {
+      if (!inView(r.x, r.y)) continue;
       this._drawShadeZone(ctx, r.x, r.y, r.shadeRadius);
       if (showHighGround) {
         this._drawHighlightRing(ctx, r.x, r.y, r.shadeRadius + 10, '#38bdf8');
@@ -1373,13 +1379,14 @@ class DesertSurvivalGame {
     const renderQueue = [];
 
     for (const o of this.oases) {
+      if (!inView(o.x, o.y)) continue;
       renderQueue.push({
         y: o.y,
         draw: () => this._drawSpriteWithShadow(ctx, this.assets.oasis, o.x, o.y - 12, o.size, o.size, false)
       });
     }
 
-    if (this.missions.shelterBuilt) {
+    if (this.missions.shelterBuilt && inView(this.campSpot.x, this.campSpot.y)) {
       renderQueue.push({
         y: this.campSpot.y,
         draw: () => {
@@ -1392,6 +1399,7 @@ class DesertSurvivalGame {
     }
 
     for (const r of this.rocks) {
+      if (!inView(r.x, r.y)) continue;
       renderQueue.push({
         y: r.y,
         draw: () => this._drawSpriteWithShadow(ctx, this.assets.rock, r.x, r.y - 16, r.size, r.size, true)
@@ -1399,6 +1407,7 @@ class DesertSurvivalGame {
     }
 
     for (const c of this.cacti) {
+      if (!inView(c.x, c.y)) continue;
       renderQueue.push({
         y: c.y,
         draw: () => {
@@ -1411,7 +1420,7 @@ class DesertSurvivalGame {
     }
 
     for (const lr of this.lifeRafts) {
-      if (lr.cooldown > 0) continue;
+      if (lr.cooldown > 0 || !inView(lr.x, lr.y)) continue;
       renderQueue.push({
         y: lr.y,
         draw: () => {
@@ -1432,6 +1441,7 @@ class DesertSurvivalGame {
     }
 
     for (const s of this.snakes) {
+      if (!inView(s.x, s.y)) continue;
       renderQueue.push({
         y: s.y,
         draw: () => {
@@ -1443,10 +1453,6 @@ class DesertSurvivalGame {
           ctx.translate(s.x, s.y - 6);
           ctx.scale(s.facing || 1, 1);
           ctx.rotate(s.angle);
-          ctx.shadowColor = 'rgba(28, 16, 6, 0.45)';
-          ctx.shadowBlur = 10;
-          ctx.shadowOffsetX = 6;
-          ctx.shadowOffsetY = 8;
           if (this.assets.snake) {
             ctx.drawImage(this.assets.snake, -s.size / 2, -s.size / 2, s.size, s.size);
           }
@@ -1472,7 +1478,7 @@ class DesertSurvivalGame {
     }
 
     for (const s of this.scrapCrates) {
-      if (s.collected) continue;
+      if (s.collected || !inView(s.x, s.y)) continue;
       renderQueue.push({
         y: s.y,
         draw: () => {
@@ -1491,7 +1497,7 @@ class DesertSurvivalGame {
     }
 
     for (const p of this.commParts) {
-      if (p.collected) continue;
+      if (p.collected || !inView(p.x, p.y)) continue;
       renderQueue.push({
         y: p.y,
         draw: () => {
@@ -1566,6 +1572,7 @@ class DesertSurvivalGame {
     // 14. 부유 모래 먼지
     ctx.fillStyle = 'rgba(255, 236, 195, 0.35)';
     for (const d of this.ambientDust) {
+      if (!inView(d.x, d.y, 20)) continue;
       ctx.beginPath();
       ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
       ctx.fill();
@@ -1576,8 +1583,11 @@ class DesertSurvivalGame {
     // 15. 화면 전체 환경 필터 (열기 비네팅 + 실사 다층 모래폭풍 + 피격 플래시)
     this._drawEnvironmentOverlays(ctx, vw, vh);
 
-    // 16. 미니맵
-    this._renderMinimap();
+    // 16. 미니맵 (3프레임당 1회 갱신)
+    this._renderFrame = (this._renderFrame || 0) + 1;
+    if (this._renderFrame % 3 === 1) {
+      this._renderMinimap();
+    }
   }
 
   _drawDesertBackground(ctx, camX, camY, vw, vh) {
@@ -1651,6 +1661,7 @@ class DesertSurvivalGame {
     // 4) 고지대 바위 & 통신탑 주변에 부딪히는 하얀 물보라(포말) 고리
     const obstacles = [...this.rocks.map((r) => ({ x: r.x, y: r.y, rad: 56 })), { x: this.commTower.x, y: this.commTower.y, rad: 64 }];
     for (const ob of obstacles) {
+      if (ob.x + 120 < camX || ob.x - 120 > camX + vw || ob.y + 120 < camY || ob.y - 120 > camY + vh) continue;
       const pulse = 1 + Math.sin(this.elapsedTime * 7 + ob.x) * 0.06;
       ctx.save();
       ctx.translate(ob.x, ob.y + 8);
@@ -1694,11 +1705,6 @@ class DesertSurvivalGame {
       ctx.beginPath();
       ctx.ellipse(x + 8, y + h * 0.32, w * 0.36, h * 0.18, 0, 0, Math.PI * 2);
       ctx.fill();
-
-      ctx.shadowColor = 'rgba(28, 16, 6, 0.42)';
-      ctx.shadowBlur = 14;
-      ctx.shadowOffsetX = 8;
-      ctx.shadowOffsetY = 10;
     }
     ctx.drawImage(img, x - w / 2, y - h / 2, w, h);
     ctx.restore();
@@ -1791,10 +1797,6 @@ class DesertSurvivalGame {
 
     // 쿼터뷰 캐릭터 (실사 다리 관절 교차 보행 + 3/4 정면 얼굴 시점)
     ctx.translate(0, 18 - bob);
-    ctx.shadowColor = 'rgba(20, 10, 4, 0.45)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetX = -6 * p.facing;
-    ctx.shadowOffsetY = 8;
 
     if (this.assets.player) {
       const img = this.assets.player;
