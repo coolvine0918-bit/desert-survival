@@ -7,14 +7,14 @@ export class MissionManager {
   }
 
   reset() {
-    // stage: 1(대나무/야자잎 수집) -> 2(고상 쉼터 설치) -> 3(뗏목 부품 3종 수집) -> 4(선착장 뗏목 조립) -> 5(최종 30초 스콜 버티기) -> 6(완료)
+    // stage: 1(대나무/야자잎 수집) -> 2(고상 쉼터 설치) -> 3(뗏목 부품 3종 수집) -> 4(선착장 뗏목 조립) -> 5(최종 10초 스콜 버티기) -> 6(완료)
     this.stage = 1;
     this.woodCollected = 0;
     this.woodRequired = 5;
     this.partsCollected = 0;
     this.partsRequired = 5;
     this.shelterBuilt = false;
-    this.finalHoldTimer = 30;
+    this.finalHoldTimer = 10;
 
     // 주기적 재난: 열대 스콜(squall) <-> 독충 떼 습격(swarm)
     this.disasterState = 'calm'; // 'calm' | 'warning' | 'active'
@@ -65,6 +65,10 @@ export class MissionManager {
     this.shelterBuilt = true;
     if (this.stage === 2) {
       this.stage = 3;
+      // 쉼터 설치 전에 부품을 미리 다 모았으면 바로 뗏목 조립 단계로
+      if (this.partsCollected >= this.partsRequired) {
+        this.stage = 4;
+      }
     }
   }
 
@@ -78,7 +82,7 @@ export class MissionManager {
   onBuildRaft() {
     if (this.stage === 4) {
       this.stage = 5;
-      this.finalHoldTimer = 30;
+      this.finalHoldTimer = 10;
     }
   }
 

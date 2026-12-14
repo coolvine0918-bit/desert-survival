@@ -4,7 +4,35 @@ import { InputManager } from './input.js';
 import { MissionManager } from './missions.js';
 import { DESERT_QUIZZES } from './quizzes.js';
 import { bindStudentInput, submitSurvivalResult } from '../../shared/sheet-logger.js';
-import { openBriefing } from '../../shared/briefing.js';
+import { createGuide, drawGuideMarker, drawInteractPrompt } from '../../shared/guide.js';
+
+const GUIDE_STEPS = [
+  {
+    icon: '🔩', short: '재료 5개', title: '그늘막 재료 5개 모으기',
+    desc: '<b>▼ 여기!</b> 표시가 뜬 <b>🔩 재료 상자</b>로 가서 <b>화면을 터치</b>하세요.<br/>퀴즈를 맞히면 재료 1개를 얻어요. (5개 필요)',
+    hint: '🔩 재료 상자 가까이 가서 화면을 터치! 노란 화살표를 따라가세요.'
+  },
+  {
+    icon: '⛺', short: '그늘막', title: '그늘막 설치하기',
+    desc: '재료를 다 모았어요! 캠프 가운데 <b>점선 구역</b>으로 가서 <b>화면을 터치</b>해 그늘막을 세우세요.',
+    hint: '⛺ 캠프 가운데 점선 구역으로 가서 화면을 터치하세요!'
+  },
+  {
+    icon: '📡', short: '부품 5개', title: '통신 부품 5개 찾기',
+    desc: '사막 곳곳에 <b>📡 부품 상자</b>가 있어요.<br/>화살표를 따라가서 <b>터치</b>로 퀴즈를 푸세요.',
+    hint: '📡 빛나는 부품 상자를 찾으세요! 화살표가 가장 가까운 부품을 가리켜요.'
+  },
+  {
+    icon: '🔧', short: '통신탑 가동', title: '통신탑 가동하기',
+    desc: '부품을 다 모았어요! <b>📡 통신탑</b>으로 돌아가 <b>화면을 터치</b>해 부품을 장착하고 가동하세요.',
+    hint: '📡 통신탑 앞에서 화면을 터치하세요!'
+  },
+  {
+    icon: '🚁', short: '10초', title: '10초 버티기!',
+    desc: '구조 헬기가 오고 있어요! <b>⛺ 그늘막 안</b>에서 모래폭풍을 <b>10초</b> 버티세요.',
+    hint: '⛺ 그늘막 안으로 들어가서 버티세요!'
+  }
+];
 
 const WORLD_W = 2400;
 const WORLD_H = 1800;
@@ -55,7 +83,6 @@ class DesertSurvivalGame {
       interactLabel: document.getElementById('interact-label'),
       btnDrink: document.getElementById('btn-drink'),
       btnWaterCount: document.getElementById('btn-water-count'),
-      btnDash: document.getElementById('btn-dash'),
       btnSound: document.getElementById('btn-sound'),
       overlay: document.getElementById('overlay-screen'),
       startCard: document.getElementById('start-card'),
@@ -84,16 +111,17 @@ class DesertSurvivalGame {
       onDrink: () => {
         this.sound.unlock();
         this.handleDrink();
-      },
-      onDash: () => {
-        this.sound.unlock();
-        this.handleDash();
       }
     });
 
     this.sandCloudTex = this._createSandCloudTexture();
     this.floodWaterTex = this._createFloodWaterTexture();
     this.floodFoamTex = this._createFloodFoamTexture();
+    this.guide = createGuide({
+      accent: '#fbbf24',
+      steps: GUIDE_STEPS,
+      onIdle: (step) => this.showToast(`💡 힌트: ${step.hint}`, 3.5)
+    });
     this._bindButtons();
     bindStudentInput(document.getElementById('student-name-input'));
     this._resize();
@@ -238,50 +266,11 @@ class DesertSurvivalGame {
       this.sound.unlock();
       this.ui.overlay.classList.add('hidden');
       this.ui.startCard.classList.add('hidden');
-      openBriefing({
-        episodeLabel: 'EPISODE 01 · DESERT',
-        heroImg: 'assets/desert-bg.jpg',
-        accentColor: '#fcd34d',
-        borderColor: 'rgba(251, 191, 36, 0.48)',
-        buttonGradient: 'linear-gradient(135deg, #d97706, #b45309)',
-        slides: [
-          {
-            title: '🏜️ 사막 탈출 작전 로드맵',
-            lead: '작열하는 사막에서 살아남아 구조 신호를 보내려면 아래 4단계를 완수해야 합니다.',
-            html: `<div class="bf-steps">
-              <div class="bf-step-box"><div class="bf-step-num">STEP 1</div><div class="bf-step-icon">🔩</div><div class="bf-step-title">재료 5개</div><div class="bf-step-desc">상자 앞 Space로 건조기후 퀴즈 5개 풀기</div></div>
-              <div class="bf-step-box"><div class="bf-step-num">STEP 2</div><div class="bf-step-icon">⛺</div><div class="bf-step-title">그늘막 설치</div><div class="bf-step-desc">중앙 점선 구역에 그늘막 세우기</div></div>
-              <div class="bf-step-box"><div class="bf-step-num">STEP 3</div><div class="bf-step-icon">📡</div><div class="bf-step-title">부품 5종</div><div class="bf-step-desc">사막 곳곳 부품 5개에서 퀴즈 5개 풀기</div></div>
-              <div class="bf-step-box"><div class="bf-step-num">STEP 4</div><div class="bf-step-icon">🚁</div><div class="bf-step-title">30초 버티기</div><div class="bf-step-desc">통신탑 가동 후 폭풍 30초 버티면 구조!</div></div>
-            </div>`
-          },
-          {
-            title: '☀️ 사막 생존 수칙 & 조작법',
-            lead: '건조 기후의 모래폭풍과 돌발 홍수, 방울뱀을 피해 수분과 체력을 지키세요.',
-            html: `<div class="bf-tips">
-              <div class="bf-tip-box"><strong>🕹️ 이동 · 채집 · 질주</strong>WASD(조이스틱) 이동 · 상자 옆에서 <b>Space</b>로 퀴즈/채집 · <b>Shift(⚡)</b> 질주 회피</div>
-              <div class="bf-tip-box"><strong>🌪️ 모래폭풍 & 🌊 돌발 홍수</strong>폭풍 시 <b>그늘막·바위 뒤</b> 대피, 홍수 시 <b>고지대 바위</b>나 <b>구명튜브</b>로 버티기</div>
-              <div class="bf-tip-box"><strong>🐍 방울뱀 & 🏜️ 모래늪</strong>뱀 머리 위 <b>!</b> 경고 시 <b>Shift 질주</b>로 회피! 모래늪은 속도가 느려집니다.</div>
-              <div class="bf-tip-box"><strong>🥤 수분 보충 (Q)</strong>오아시스나 선인장에서 물통을 채우고 <b>Q</b>로 물을 마셔 열기를 식히세요.</div>
-            </div>`
-          },
-          {
-            title: '🏆 탈출 등급 & 퀴즈 규칙',
-            lead: '중1 건조 기후 퀴즈 10문항을 첫 시도에 맞힐수록 보너스 회복과 최고 등급을 받습니다!',
-            html: `<div class="bf-ranks">
-              <div class="bf-rank-row"><div class="bf-rank-badge">S+</div><div><b>전설의 사막 마스터</b><br/>원샷 4개↑ · 체력 80↑ · 3분 이내 탈출</div></div>
-              <div class="bf-rank-row"><div class="bf-rank-badge">S</div><div><b>일급 생존 전문가</b><br/>원샷 3개↑ · 체력 65↑ 탈출</div></div>
-              <div class="bf-rank-row"><div class="bf-rank-badge">A</div><div><b>우수 사막 탐험가</b><br/>체력 40 이상으로 탈출</div></div>
-              <div class="bf-rank-row"><div class="bf-rank-badge">B</div><div><b>사막 생존 완주자</b><br/>오답 시 체력 -5 · 재난 5초 단축!</div></div>
-            </div>`
-          }
-        ],
-        onComplete: () => {
-          this.sound.setBgmDucking(false);
-          this.resetWorld();
-          this.state = 'playing';
-        }
-      });
+      this.sound.setBgmDucking(false);
+      this.resetWorld();
+      this.state = 'playing';
+      this.guide.reset();
+      this.guide.update(0, this._getGuideInfo());
     });
 
     document.getElementById('btn-restart').addEventListener('click', () => {
@@ -289,6 +278,8 @@ class DesertSurvivalGame {
       this.sound.setBgmDucking(false);
       this.resetWorld();
       this.state = 'playing';
+      this.guide.reset();
+      this.guide.update(0, this._getGuideInfo());
       this.ui.overlay.classList.add('hidden');
       this.ui.endCard.classList.add('hidden');
     });
@@ -314,6 +305,7 @@ class DesertSurvivalGame {
 
     document.getElementById('btn-quit').addEventListener('click', () => {
       this.state = 'menu';
+      this.guide.hide();
       this.sound.setStormIntensity(0);
       this.sound.setFloodIntensity(0);
       this.sound.setBgmDucking(true);
@@ -327,28 +319,22 @@ class DesertSurvivalGame {
       this.ui.btnSound.textContent = muted ? '🔇' : '🔊';
     });
 
-    this.ui.btnInteract.addEventListener('touchstart', (e) => {
+    const bindAction = (btn, fn) => {
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.sound.unlock();
+        fn();
+      });
+    };
+    bindAction(this.ui.btnInteract, () => this.handleInteract());
+    bindAction(this.ui.btnDrink, () => this.handleDrink());
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.state !== 'playing') return;
+      if (!this.nearbyTarget) return;
       e.preventDefault();
       this.sound.unlock();
       this.handleInteract();
-    }, { passive: false });
-    this.ui.btnInteract.addEventListener('click', () => {
-      this.sound.unlock();
-      this.handleInteract();
-    });
-
-    this.ui.btnDrink.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      this.sound.unlock();
-      this.handleDrink();
-    }, { passive: false });
-    this.ui.btnDrink.addEventListener('click', () => {
-      this.sound.unlock();
-      this.handleDrink();
-    });
-    this.ui.btnDash.addEventListener('click', () => {
-      this.sound.unlock();
-      this.handleDash();
     });
   }
 
@@ -527,7 +513,6 @@ class DesertSurvivalGame {
     this.player.dashTimer = 0.34;
     this.player.dashCooldown = 3.2;
     this.sound.playPickup?.();
-    this.ui.btnDash?.classList.add('cooldown');
   }
 
   handleDrink() {
@@ -572,6 +557,7 @@ class DesertSurvivalGame {
       .sort(() => Math.random() - 0.5);
 
     let hadWrongAttempt = false;
+    let solved = false;
 
     shuffled.forEach((opt, idx) => {
       const btn = document.createElement('button');
@@ -579,7 +565,10 @@ class DesertSurvivalGame {
       btn.className = 'quiz-opt-btn';
       btn.textContent = `${idx + 1}. ${opt.text}`;
       btn.addEventListener('click', () => {
+        if (solved) return;
         if (opt.isCorrect) {
+          solved = true;
+          this.ui.quizOptions.querySelectorAll('button').forEach((b) => { b.disabled = true; });
           btn.classList.add('correct');
           this.sound.playPartPickup();
           this.quizIndex += 1;
@@ -623,8 +612,19 @@ class DesertSurvivalGame {
   }
 
   handleInteract() {
-    if (this.state !== 'playing' || !this.nearbyTarget) return;
+    if (this.state !== 'playing') return;
+    if (!this.nearbyTarget) {
+      const step = GUIDE_STEPS[this.missions.stage - 1];
+      this.showToast(step ? `여기엔 아무것도 없어요. ${step.hint}` : '근처에 상호작용할 대상이 없습니다.');
+      this.guide.remind();
+      return;
+    }
     const t = this.nearbyTarget;
+    if (t.type === 'locked') {
+      this.showToast(t.msg, 3.0);
+      this.guide.remind();
+      return;
+    }
 
     if (t.type === 'scrap') {
       this._openQuiz(`🔩 ${t.obj.label} & 수분 +10`, () => {
@@ -652,7 +652,7 @@ class DesertSurvivalGame {
       this.commTower.active = true;
       this.missions.onActivateTower();
       this.sound.playTowerActivate();
-      this.showToast('🚨 구조 신호 송신 시작! 30초간 모래폭풍을 버티세요!');
+      this.showToast('🚨 구조 신호 송신 시작! 10초간 모래폭풍을 버티세요!');
     } else if (t.type === 'oasis') {
       const giveOasis = () => {
         this.player.water = 100;
@@ -720,7 +720,6 @@ class DesertSurvivalGame {
     this.elapsedTime += dt;
     this.player.dashTimer = Math.max(0, this.player.dashTimer - dt);
     this.player.dashCooldown = Math.max(0, this.player.dashCooldown - dt);
-    this.ui.btnDash?.classList.toggle('cooldown', this.player.dashCooldown > 0);
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 2.4);
     if (this.quicksandSfxCooldown > 0) this.quicksandSfxCooldown = Math.max(0, this.quicksandSfxCooldown - dt);
 
@@ -1039,7 +1038,52 @@ class DesertSurvivalGame {
     }
 
     this._findNearbyTarget();
+    this.guide.update(dt, this._getGuideInfo());
     this._updateHUD();
+  }
+
+  /** 현재 단계의 목표물(가장 가까운 것)과 안내 문구 */
+  _getObjective() {
+    const px = this.player.x;
+    const py = this.player.y;
+    const nearest = (list) => {
+      let best = null;
+      let bestD = Infinity;
+      for (const o of list) {
+        if (o.collected) continue;
+        const d = Math.hypot(px - o.x, py - o.y);
+        if (d < bestD) { bestD = d; best = o; }
+      }
+      return best;
+    };
+    const m = this.missions;
+    switch (m.stage) {
+      case 1: return { target: nearest(this.scrapCrates), label: '🔩 재료', text: `🔩 그늘막 재료 상자에서 퀴즈 풀기 (${m.scrapCollected}/${m.scrapRequired})` };
+      case 2: return { target: this.campSpot, label: '⛺ 그늘막', text: '⛺ 캠프 가운데 점선 구역에서 화면 터치 → 그늘막 설치' };
+      case 3: {
+        const t = nearest(this.commParts);
+        return { target: t, label: t ? `📡 ${t.name}` : '📡 부품', text: `📡 사막 곳곳의 통신 부품 찾기 (${m.partsCollected}/${m.partsRequired})` };
+      }
+      case 4: return { target: this.commTower, label: '📡 통신탑', text: '📡 통신탑으로 돌아가 화면 터치 → 통신탑 가동' };
+      case 5: return { target: this.campSpot, label: '⛺ 그늘막', text: `⛺ 그늘막 안에서 ${Math.ceil(m.finalHoldTimer)}초만 버티기!` };
+      default: return { target: null, label: '', text: '🚁 구조 성공!' };
+    }
+  }
+
+  _getGuideInfo() {
+    const obj = this._getObjective();
+    let distance = null;
+    if (obj.target) {
+      const d = Math.hypot(this.player.x - obj.target.x, this.player.y - obj.target.y);
+      distance = d > 110 ? d / 10 : null;
+    }
+    const m = this.missions;
+    return {
+      stage: Math.min(m.stage, GUIDE_STEPS.length),
+      text: obj.text,
+      distance,
+      progressKey: `${m.scrapCollected}-${m.partsCollected}-${m.shelterBuilt}`
+    };
   }
 
   _findNearbyTarget() {
@@ -1067,6 +1111,13 @@ class DesertSurvivalGame {
     if (this.missions.stage === 3) {
       for (const p of this.commParts) {
         if (!p.collected) check('part', p, p.x, p.y, 78, '부품 회수');
+      }
+    } else if (this.missions.stage < 3) {
+      for (const p of this.commParts) {
+        if (!p.collected) check('locked', p, p.x, p.y, 78, '🔒 그늘막 먼저');
+        if (best && best.type === 'locked' && !best.msg) {
+          best.msg = '🔒 통신 부품은 STEP 3에서 모아요! 먼저 그늘막 재료 5개를 모아 그늘막을 설치하세요.';
+        }
       }
     }
     if (this.missions.stage === 4) {
@@ -1156,6 +1207,7 @@ class DesertSurvivalGame {
 
   _endGame(victory) {
     this.state = 'ended';
+    this.guide.hide();
     this.sound.setStormIntensity(0);
     this.sound.setFloodIntensity(0);
     this.sound.setBgmDucking(true);
@@ -1312,6 +1364,9 @@ class DesertSurvivalGame {
       ctx.textAlign = 'center';
       ctx.fillText('⛺ 그늘막 설치 구역', this.campSpot.x, this.campSpot.y + 4);
       ctx.restore();
+      if (this.missions.stage === 2) {
+        drawGuideMarker(ctx, this.campSpot.x, this.campSpot.y - 36, this.elapsedTime, '#fbbf24', '여기를 터치!');
+      }
     }
 
     // 5. 쿼터뷰 깊이 정렬(Y-Sorting) 렌더링 큐
@@ -1327,7 +1382,12 @@ class DesertSurvivalGame {
     if (this.missions.shelterBuilt) {
       renderQueue.push({
         y: this.campSpot.y,
-        draw: () => this._drawSpriteWithShadow(ctx, this.assets.shelter, this.campSpot.x, this.campSpot.y - 20, 185, 185, true)
+        draw: () => {
+          this._drawSpriteWithShadow(ctx, this.assets.shelter, this.campSpot.x, this.campSpot.y - 20, 185, 185, true);
+          if (this.missions.stage === 5) {
+            drawGuideMarker(ctx, this.campSpot.x, this.campSpot.y - 108, this.elapsedTime, '#fb923c', '여기로 대피!');
+          }
+        }
       });
     }
 
@@ -1416,8 +1476,16 @@ class DesertSurvivalGame {
       renderQueue.push({
         y: s.y,
         draw: () => {
-          this._drawHighlightRing(ctx, s.x, s.y, 42, '#fbbf24');
-          this._drawSpriteWithShadow(ctx, this.assets.crate, s.x, s.y - 12, s.size, s.size, true);
+          if (this.missions.stage === 1) {
+            this._drawHighlightRing(ctx, s.x, s.y, 42, '#fbbf24');
+            this._drawSpriteWithShadow(ctx, this.assets.crate, s.x, s.y - 12, s.size, s.size, true);
+            drawGuideMarker(ctx, s.x, s.y - 54, this.elapsedTime, '#fbbf24', '여기!');
+          } else {
+            ctx.save();
+            ctx.globalAlpha = 0.5;
+            this._drawSpriteWithShadow(ctx, this.assets.crate, s.x, s.y - 12, s.size, s.size, true);
+            ctx.restore();
+          }
         }
       });
     }
@@ -1427,18 +1495,36 @@ class DesertSurvivalGame {
       renderQueue.push({
         y: p.y,
         draw: () => {
-          this._drawHighlightRing(ctx, p.x, p.y, 46, p.color);
-          this._drawSpriteWithShadow(ctx, this.assets.crate, p.x, p.y - 12, p.size, p.size, true);
-          ctx.save();
-          ctx.fillStyle = 'rgba(15, 10, 5, 0.8)';
-          ctx.beginPath();
-          ctx.roundRect(p.x - 46, p.y - 64, 92, 22, 11);
-          ctx.fill();
-          ctx.fillStyle = p.color;
-          ctx.font = 'bold 12px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(p.name, p.x, p.y - 49);
-          ctx.restore();
+          const active = this.missions.stage === 3;
+          if (active) {
+            this._drawHighlightRing(ctx, p.x, p.y, 46, p.color);
+            this._drawSpriteWithShadow(ctx, this.assets.crate, p.x, p.y - 12, p.size, p.size, true);
+            ctx.save();
+            ctx.fillStyle = 'rgba(15, 10, 5, 0.8)';
+            ctx.beginPath();
+            ctx.roundRect(p.x - 46, p.y - 64, 92, 22, 11);
+            ctx.fill();
+            ctx.fillStyle = p.color;
+            ctx.font = 'bold 12px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(p.name, p.x, p.y - 49);
+            ctx.restore();
+            drawGuideMarker(ctx, p.x, p.y - 72, this.elapsedTime, '#fbbf24', '여기!');
+          } else {
+            ctx.save();
+            ctx.globalAlpha = 0.5;
+            this._drawSpriteWithShadow(ctx, this.assets.crate, p.x, p.y - 12, p.size, p.size, true);
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = 'rgba(15, 10, 5, 0.8)';
+            ctx.beginPath();
+            ctx.roundRect(p.x - 56, p.y - 64, 112, 22, 11);
+            ctx.fill();
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = 'bold 11px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(`🔒 ${p.name} (STEP 3)`, p.x, p.y - 49);
+            ctx.restore();
+          }
         }
       });
     }
@@ -1452,12 +1538,21 @@ class DesertSurvivalGame {
           this._drawHighlightRing(ctx, this.commTower.x, this.commTower.y, 74, '#34d399');
         }
         this._drawSpriteWithShadow(ctx, this.assets.commTower, this.commTower.x, this.commTower.y - 22, this.commTower.size, this.commTower.size, true);
+        if (this.missions.stage === 4) {
+          drawGuideMarker(ctx, this.commTower.x, this.commTower.y - 96, this.elapsedTime, '#fbbf24', '여기를 터치!');
+        }
       }
     });
 
     renderQueue.push({
       y: this.player.y,
-      draw: () => this._drawPlayer(ctx)
+      draw: () => {
+        this._drawPlayer(ctx);
+        if (this.nearbyTarget && this.state === 'playing') {
+          const isGoal = ['scrap', 'buildShelter', 'part', 'tower'].includes(this.nearbyTarget.type);
+          drawInteractPrompt(ctx, this.player.x, this.player.y - 98, this.nearbyTarget.label, isGoal);
+        }
+      }
     });
 
     renderQueue.sort((a, b) => a.y - b.y);
@@ -1773,16 +1868,7 @@ class DesertSurvivalGame {
   }
 
   _drawObjectiveArrow(ctx) {
-    let target = null;
-    if (this.missions.stage === 1) {
-      target = this.scrapCrates.find((s) => !s.collected);
-    } else if (this.missions.stage === 2) {
-      target = this.campSpot;
-    } else if (this.missions.stage === 3) {
-      target = this.commParts.find((p) => !p.collected);
-    } else if (this.missions.stage === 4 || this.missions.stage === 5) {
-      target = this.commTower;
-    }
+    const { target, label } = this._getObjective();
 
     if (!target) return;
     const dx = target.x - this.player.x;
@@ -1797,6 +1883,7 @@ class DesertSurvivalGame {
 
     ctx.save();
     ctx.translate(ax, ay);
+    ctx.save();
     ctx.rotate(angle);
     ctx.fillStyle = '#fbbf24';
     ctx.strokeStyle = '#1a120b';
@@ -1809,6 +1896,21 @@ class DesertSurvivalGame {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
+
+    if (label) {
+      ctx.font = 'bold 12px sans-serif';
+      const w = ctx.measureText(label).width + 16;
+      ctx.fillStyle = 'rgba(15, 10, 5, 0.85)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(-w / 2, -29, w, 20, 10);
+      else ctx.rect(-w / 2, -29, w, 20);
+      ctx.fill();
+      ctx.fillStyle = '#fbbf24';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 0, -19);
+    }
     ctx.restore();
   }
 

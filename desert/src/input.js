@@ -24,6 +24,8 @@ export class InputManager {
   _bindEvents() {
     // 키보드 지원 (PC/크롬북 테스트 겸용)
     window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       const k = e.key.toLowerCase();
       this.keys.add(k);
       if (k === ' ' || k === 'e') {

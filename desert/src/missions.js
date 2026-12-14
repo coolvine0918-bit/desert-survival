@@ -7,14 +7,14 @@ export class MissionManager {
   }
 
   reset() {
-    // stage: 1(그늘막 재료 수집) -> 2(그늘막 설치) -> 3(부품 3종 수집) -> 4(통신탑 수리) -> 5(최종 30초 버티기) -> 6(완료)
+    // stage: 1(그늘막 재료 수집) -> 2(그늘막 설치) -> 3(부품 3종 수집) -> 4(통신탑 수리) -> 5(최종 10초 버티기) -> 6(완료)
     this.stage = 1;
     this.scrapCollected = 0;
     this.scrapRequired = 5;
     this.partsCollected = 0;
     this.partsRequired = 5;
     this.shelterBuilt = false;
-    this.finalHoldTimer = 30;
+    this.finalHoldTimer = 10;
 
     // 주기적 자연재해 타이머 (돌발 홍수와 모래폭풍이 번갈아 발생)
     this.disasterState = 'calm'; // 'calm' | 'warning' | 'active'
@@ -91,7 +91,7 @@ export class MissionManager {
   onActivateTower() {
     if (this.stage === 4) {
       this.stage = 5;
-      this.finalHoldTimer = 30;
+      this.finalHoldTimer = 10;
     }
   }
 

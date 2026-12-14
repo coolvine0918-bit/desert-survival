@@ -13,7 +13,7 @@ export class MissionManager {
     this.partsCollected = 0;
     this.partsRequired = 5;
     this.shelterBuilt = false;
-    this.finalHoldTimer = 30;
+    this.finalHoldTimer = 10;
 
     // 주기적 재난: 극지 눈보라(blizzard) <-> 극한 한파(freeze)
     this.disasterState = 'calm'; // 'calm' | 'warning' | 'active'
@@ -63,6 +63,10 @@ export class MissionManager {
     this.shelterBuilt = true;
     if (this.stage === 2) {
       this.stage = 3;
+      // 이글루 건설 전에 부품을 미리 다 모았으면 바로 기지 가동 단계로
+      if (this.partsCollected >= this.partsRequired) {
+        this.stage = 4;
+      }
     }
   }
 
@@ -76,7 +80,7 @@ export class MissionManager {
   onActivateBase() {
     if (this.stage === 4) {
       this.stage = 5;
-      this.finalHoldTimer = 30;
+      this.finalHoldTimer = 10;
     }
   }
 

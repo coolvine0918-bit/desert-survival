@@ -4,7 +4,35 @@ import { InputManager } from './input.js';
 import { MissionManager } from './missions.js';
 import { RAINFOREST_QUIZZES } from './quizzes.js';
 import { bindStudentInput, submitSurvivalResult } from '../../shared/sheet-logger.js';
-import { openBriefing } from '../../shared/briefing.js';
+import { createGuide, drawGuideMarker, drawInteractPrompt } from '../../shared/guide.js';
+
+const GUIDE_STEPS = [
+  {
+    icon: '🪵', short: '재료 5개', title: '대나무 재료 5개 모으기',
+    desc: '<b>▼ 여기!</b> 표시가 뜬 <b>🪵 대나무 재료 상자</b>로 가서 <b>화면을 터치</b>하세요.<br/>퀴즈를 맞히면 재료 1개를 얻어요. (5개 필요)',
+    hint: '🪵 대나무 재료 상자 가까이 가서 화면을 터치! 노란 화살표를 따라가세요.'
+  },
+  {
+    icon: '🏕️', short: '쉼터', title: '고상 쉼터 세우기',
+    desc: '재료를 다 모았어요! 캠프 가운데 <b>점선 구역</b>으로 가서 <b>화면을 터치</b>해 고상 쉼터를 세우세요.',
+    hint: '🏕️ 캠프 가운데 점선 구역으로 가서 화면을 터치하세요!'
+  },
+  {
+    icon: '🛶', short: '부품 5개', title: '뗏목 부품 5개 찾기',
+    desc: '정글 곳곳에 <b>노란 원이 빛나는 🛶 부품 상자</b>가 있어요.<br/>화살표를 따라가서 <b>터치</b>로 퀴즈를 푸세요.',
+    hint: '🛶 노란 원이 빛나는 부품 상자를 찾으세요! 화살표가 가장 가까운 부품을 가리켜요.'
+  },
+  {
+    icon: '🔧', short: '뗏목 조립', title: '강가 선착장에서 뗏목 조립',
+    desc: '부품을 다 모았어요! 맵 <b>맨 위쪽 가운데 🛶 강가 선착장</b>으로 가서 <b>화면을 터치</b>하세요.',
+    hint: '🛶 맵 맨 위쪽 가운데 강가 선착장 앞에서 화면을 터치하세요!'
+  },
+  {
+    icon: '⛈️', short: '10초', title: '10초 버티기!',
+    desc: '뗏목 출항 준비 중! <b>🏕️ 고상 쉼터 안</b>으로 들어가 스콜을 <b>10초</b> 버티세요.',
+    hint: '🏕️ 고상 쉼터 안으로 들어가서 버티세요!'
+  }
+];
 
 const WORLD_W = 3200;
 const WORLD_H = 1000;
@@ -79,7 +107,6 @@ class RainforestSurvivalGame {
       btnFruitCount: document.getElementById('btn-fruit-count'),
       btnHerb: document.getElementById('btn-herb'),
       btnHerbCount: document.getElementById('btn-herb-count'),
-      btnDash: document.getElementById('btn-dash'),
       btnSound: document.getElementById('btn-sound'),
       overlay: document.getElementById('overlay-screen'),
       startCard: document.getElementById('start-card'),
@@ -113,11 +140,13 @@ class RainforestSurvivalGame {
       onHerb: () => {
         this.sound.unlock();
         this.handleHerb();
-      },
-      onDash: () => {
-        this.sound.unlock();
-        this.handleDash();
       }
+    });
+
+    this.guide = createGuide({
+      accent: '#6ee7b7',
+      steps: GUIDE_STEPS,
+      onIdle: (step) => this._showToast(`💡 힌트: ${step.hint}`)
     });
 
     this._bindButtons();
@@ -131,48 +160,7 @@ class RainforestSurvivalGame {
     document.getElementById('btn-start').addEventListener('click', (e) => {
       e.currentTarget.blur();
       this.sound.unlock();
-      this.ui.overlay.classList.add('hidden');
-      this.ui.startCard.classList.add('hidden');
-      openBriefing({
-        episodeLabel: 'EPISODE 02 · RAINFOREST',
-        heroImg: 'assets/ui-hero.jpg',
-        accentColor: '#6ee7b7',
-        borderColor: 'rgba(52, 211, 153, 0.5)',
-        buttonGradient: 'linear-gradient(135deg, #10b981, #047857)',
-        slides: [
-          {
-            title: '🌴 열대우림 탈출 작전 로드맵',
-            lead: '아마존 정글의 극한 환경을 뚫고 강을 빠져나가려면 아래 4단계를 완수해야 합니다.',
-            html: `<div class="bf-steps">
-              <div class="bf-step-box"><div class="bf-step-num">STEP 1</div><div class="bf-step-icon">🪵</div><div class="bf-step-title">재료 5개</div><div class="bf-step-desc">상자 앞 Space로 열대기후 퀴즈 5개 풀기</div></div>
-              <div class="bf-step-box"><div class="bf-step-num">STEP 2</div><div class="bf-step-icon">⛺</div><div class="bf-step-title">고상 쉼터</div><div class="bf-step-desc">중앙 점선 구역에 쉼터·모닥불 건설</div></div>
-              <div class="bf-step-box"><div class="bf-step-num">STEP 3</div><div class="bf-step-icon">🛶</div><div class="bf-step-title">부품 5종</div><div class="bf-step-desc">정글 곳곳 뗏목 부품 5개 퀴즈 풀기</div></div>
-              <div class="bf-step-box"><div class="bf-step-num">STEP 4</div><div class="bf-step-icon">🚤</div><div class="bf-step-title">30초 버티기</div><div class="bf-step-desc">강가 선착장 조립 후 스콜 30초 버티기!</div></div>
-            </div>`
-          },
-          {
-            title: '⛈️ 열대우림 생존 수칙 & 조작법',
-            lead: '기습 열대 스콜과 독충 떼, 늪지대와 재규어를 피해 감염·습기를 관리하세요.',
-            html: `<div class="bf-tips">
-              <div class="bf-tip-box"><strong>🕹️ 이동 · 채집 · 질주</strong>WASD(조이스틱) 이동 · 상자 옆에서 <b>Space</b>로 퀴즈/채집 · <b>Shift(⚡)</b> 질주 회피</div>
-              <div class="bf-tip-box"><strong>⛈️ 열대 스콜 & 🦟 독충 떼</strong>경보 시 <b>고상 쉼터(모닥불)</b> 안으로 대피하면 습기·감염이 0으로 회복됩니다.</div>
-              <div class="bf-tip-box"><strong>🐆 재규어 & 🌿 늪지대</strong>재규어 <b>!</b> 경고 시 <b>Shift 질주</b>로 피하세요! 늪지대에선 속도가 느려집니다.</div>
-              <div class="bf-tip-box"><strong>🍌 과일(Q) · 🌿 약초(R)</strong>바나나(<b>Q</b>)로 에너지를, 약초(<b>R</b>)로 감염·습기를 즉시 치료하세요.</div>
-            </div>`
-          },
-          {
-            title: '🏆 탈출 등급 & 퀴즈 규칙',
-            lead: '중1 열대 우림 기후 퀴즈 10문항을 첫 시도에 맞힐수록 보너스 회복과 최고 등급을 받습니다!',
-            html: `<div class="bf-ranks">
-              <div class="bf-rank-row"><div class="bf-rank-badge">S+</div><div><b>전설의 기후 마스터</b><br/>원샷 5개↑ · 체력 80↑ · 3분 이내 탈출</div></div>
-              <div class="bf-rank-row"><div class="bf-rank-badge">S</div><div><b>일급 생존 전문가</b><br/>원샷 4개↑ · 체력 65↑ 탈출</div></div>
-              <div class="bf-rank-row"><div class="bf-rank-badge">A</div><div><b>우수 정글 탐험가</b><br/>체력 40 이상으로 탈출</div></div>
-              <div class="bf-rank-row"><div class="bf-rank-badge">B</div><div><b>정글 생존 완주자</b><br/>오답 시 체력 -5 · 재난 5초 단축!</div></div>
-            </div>`
-          }
-        ],
-        onComplete: () => this.startGame()
-      });
+      this.startGame();
     });
     document.getElementById('btn-restart').addEventListener('click', (e) => {
       e.currentTarget.blur();
@@ -196,21 +184,24 @@ class RainforestSurvivalGame {
       const muted = this.sound.toggleMute();
       this.ui.btnSound.textContent = muted ? '🔇' : '🔊';
     });
-    this.ui.btnInteract.addEventListener('click', () => {
+    const bindAction = (btn, fn) => {
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.sound.unlock();
+        fn();
+      });
+    };
+    bindAction(this.ui.btnInteract, () => this.handleInteract());
+    bindAction(this.ui.btnEat, () => this.handleEat());
+    bindAction(this.ui.btnHerb, () => this.handleHerb());
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.state !== 'playing') return;
+      const near = this._getNearestInteractable();
+      if (!near) return;
+      e.preventDefault();
       this.sound.unlock();
       this.handleInteract();
-    });
-    this.ui.btnEat.addEventListener('click', () => {
-      this.sound.unlock();
-      this.handleEat();
-    });
-    this.ui.btnHerb.addEventListener('click', () => {
-      this.sound.unlock();
-      this.handleHerb();
-    });
-    this.ui.btnDash.addEventListener('click', () => {
-      this.sound.unlock();
-      this.handleDash();
     });
   }
 
@@ -381,7 +372,8 @@ class RainforestSurvivalGame {
     this.sound.setSquallLevel(0);
     this.sound.setSwarmLevel(0);
     this.sound.setBgmDucking(false);
-    this._showToast('대나무·야자잎 재료 5개에서 기후 퀴즈를 풀고 고상 쉼터를 세우세요!');
+    this.guide.reset();
+    this.guide.update(0, this._getGuideInfo());
   }
 
   pauseGame() {
@@ -424,6 +416,7 @@ class RainforestSurvivalGame {
       .sort(() => Math.random() - 0.5);
 
     let hadWrongAttempt = false;
+    let solved = false;
 
     shuffled.forEach((opt, idx) => {
       const btn = document.createElement('button');
@@ -431,7 +424,10 @@ class RainforestSurvivalGame {
       btn.className = 'quiz-opt-btn';
       btn.textContent = `${idx + 1}. ${opt.text}`;
       btn.addEventListener('click', () => {
+        if (solved) return;
         if (opt.isCorrect) {
+          solved = true;
+          this.ui.quizOptions.querySelectorAll('button').forEach((b) => { b.disabled = true; });
           btn.classList.add('correct');
           this.sound.playHerb();
           this.quizIndex += 1;
@@ -478,6 +474,7 @@ class RainforestSurvivalGame {
 
   _endGame(victory, reason) {
     this.state = 'ended';
+    this.guide.hide();
     this.sound.setSquallLevel(0);
     this.sound.setSwarmLevel(0);
     this.sound.setBgmDucking(true);
@@ -592,14 +589,19 @@ class RainforestSurvivalGame {
       return { type: 'build_raft', label: '뗏목 조립' };
     }
 
-    for (const w of this.woods) {
-      if (!w.collected && this._dist25D(p.x, p.depth, w.x, w.depth) < 88) {
-        return { type: 'wood', obj: w, label: '퀴즈 · 재료' };
+    if (this.missions.stage === 1) {
+      for (const w of this.woods) {
+        if (!w.collected && this._dist25D(p.x, p.depth, w.x, w.depth) < 88) {
+          return { type: 'wood', obj: w, label: '퀴즈 · 재료' };
+        }
       }
     }
 
     for (const part of this.parts) {
       if (!part.collected && this._dist25D(p.x, p.depth, part.x, part.depth) < 92) {
+        if (this.missions.stage < 3) {
+          return { type: 'locked', label: '🔒 쉼터 먼저', msg: '🔒 부품은 STEP 3에서 모아요! 먼저 재료 5개로 고상 쉼터를 세우세요.' };
+        }
         return { type: 'part', obj: part, label: '퀴즈 · 부품' };
       }
     }
@@ -623,7 +625,14 @@ class RainforestSurvivalGame {
     if (this.state !== 'playing') return;
     const target = this._getNearestInteractable();
     if (!target) {
-      this._showToast('근처에 상호작용할 대상이 없습니다.');
+      const step = GUIDE_STEPS[this.missions.stage - 1];
+      this._showToast(step ? `여기엔 아무것도 없어요. ${step.hint}` : '근처에 상호작용할 대상이 없습니다.');
+      this.guide.remind();
+      return;
+    }
+    if (target.type === 'locked') {
+      this._showToast(target.msg);
+      this.guide.remind();
       return;
     }
 
@@ -662,7 +671,7 @@ class RainforestSurvivalGame {
       this.missions.onBuildRaft();
       this.sound.playBuild();
       this.sound.playThunder();
-      this._showToast('🛶 뗏목 조립 완료! 최종 스콜을 30초 버티면 탈출합니다!');
+      this._showToast('🛶 뗏목 조립 완료! 최종 스콜을 10초 버티면 탈출합니다!');
     } else if (target.type === 'fruit') {
       const giveFruit = (bonus = 1) => {
         target.obj.cooldown = 25;
@@ -878,7 +887,51 @@ class RainforestSurvivalGame {
       return;
     }
 
+    this.guide.update(dt, this._getGuideInfo());
     this._updateHud();
+  }
+
+  /** 현재 단계의 목표물(가장 가까운 것)과 안내 문구 */
+  _getObjective() {
+    const p = this.player;
+    const nearest = (list) => {
+      let best = null;
+      let bestD = Infinity;
+      for (const o of list) {
+        if (o.collected) continue;
+        const d = this._dist25D(p.x, p.depth, o.x, o.depth);
+        if (d < bestD) { bestD = d; best = o; }
+      }
+      return best;
+    };
+    const m = this.missions;
+    switch (m.stage) {
+      case 1: return { target: nearest(this.woods), label: '🪵 재료', text: `🪵 대나무 재료 상자에서 퀴즈 풀기 (${m.woodCollected}/${m.woodRequired})` };
+      case 2: return { target: this.shelterZone, label: '⛺ 쉼터', text: '🏕️ 캠프 가운데 점선 구역에서 화면 터치 → 고상 쉼터 세우기' };
+      case 3: {
+        const t = nearest(this.parts);
+        return { target: t, label: t ? `🛶 ${t.name}` : '🛶 부품', text: `🛶 노란 원이 빛나는 부품 상자 찾기 (${m.partsCollected}/${m.partsRequired})` };
+      }
+      case 4: return { target: this.raftDock, label: '🛶 선착장', text: '🛶 맵 맨 위 \'강가 선착장\'에서 화면 터치 → 뗏목 조립' };
+      case 5: return { target: this.shelterZone, label: '⛺ 쉼터', text: `🏕️ 고상 쉼터 안에서 ${Math.ceil(m.finalHoldTimer)}초만 버티기!` };
+      default: return { target: null, label: '', text: '🛶 탈출 성공!' };
+    }
+  }
+
+  _getGuideInfo() {
+    const obj = this._getObjective();
+    let distance = null;
+    if (obj.target) {
+      const d = this._dist25D(this.player.x, this.player.depth, obj.target.x, obj.target.depth);
+      distance = d > 110 ? d / 10 : null;
+    }
+    const m = this.missions;
+    return {
+      stage: Math.min(m.stage, GUIDE_STEPS.length),
+      text: obj.text,
+      distance,
+      progressKey: `${m.woodCollected}-${m.partsCollected}-${m.shelterBuilt}`
+    };
   }
 
   _updateHud() {
@@ -911,7 +964,6 @@ class RainforestSurvivalGame {
 
     const nearest = this._getNearestInteractable();
     this.ui.interactLabel.textContent = nearest ? nearest.label : '탐색 / 채집';
-    this.ui.btnDash.classList.toggle('cooldown', p.dashCooldown > 0);
 
     const danger = hp <= 32 || inf >= 75 || this.squallIntensity > 0.4 || this.swarmIntensity > 0.4;
     this.ui.dangerVignette.classList.toggle('active', danger);
@@ -1136,6 +1188,7 @@ class RainforestSurvivalGame {
         const sy = this._depthToScreenY(this.raftDock.depth);
         if (this.assets.raftDock) ctx.drawImage(this.assets.raftDock, sx - 90 * sc, sy - 110 * sc, 180 * sc, 145 * sc);
         this._drawWorldBadge('🛶 강가 선착장 (뗏목)', sx, sy - 112 * sc, '#7dd3fc');
+        if (this.missions.stage === 4) drawGuideMarker(ctx, sx, sy - 132 * sc, this.elapsedTime, '#facc15', '여기를 터치!');
       }
     });
 
@@ -1154,6 +1207,7 @@ class RainforestSurvivalGame {
           ctx.fill();
           if (this.assets.shelter) ctx.drawImage(this.assets.shelter, sx - 92 * sc, sy - 125 * sc, 184 * sc, 155 * sc);
           this._drawWorldBadge('🔥 고상 쉼터 (대피소)', sx, sy - 128 * sc, '#fed7aa');
+          if (this.missions.stage === 5) drawGuideMarker(ctx, sx, sy - 148 * sc, this.elapsedTime, '#fb923c', '여기로 대피!');
         } else {
           ctx.save();
           ctx.strokeStyle = 'rgba(110, 231, 183, 0.8)';
@@ -1166,6 +1220,7 @@ class RainforestSurvivalGame {
           ctx.fill();
           ctx.restore();
           this._drawWorldBadge('⛺ 고상 쉼터 설치 구역', sx, sy - 34 * sc, '#6ee7b7');
+          if (this.missions.stage === 2) drawGuideMarker(ctx, sx, sy - 54 * sc, this.elapsedTime, '#facc15', '여기를 터치!');
         }
       }
     });
@@ -1179,6 +1234,7 @@ class RainforestSurvivalGame {
           const sy = this._depthToScreenY(w.depth);
           if (this.assets.crate) ctx.drawImage(this.assets.crate, sx - 38 * sc, sy - 54 * sc, 76 * sc, 68 * sc);
           this._drawWorldBadge('🪵 대나무 재료', sx, sy - 58 * sc, '#fde68a');
+          if (this.missions.stage === 1) drawGuideMarker(ctx, sx, sy - 78 * sc, this.elapsedTime);
         }
       });
     }
@@ -1190,16 +1246,26 @@ class RainforestSurvivalGame {
         draw: (sc) => {
           const sx = part.x - camX;
           const sy = this._depthToScreenY(part.depth);
-          const pulse = 1 + Math.sin(this.elapsedTime * 5) * 0.09;
-          ctx.save();
-          ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.ellipse(sx, sy - 8 * sc, 42 * sc * pulse, 18 * sc * pulse, 0, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
+          const active = this.missions.stage === 3;
+          if (active) {
+            const pulse = 1 + Math.sin(this.elapsedTime * 5) * 0.09;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.ellipse(sx, sy - 8 * sc, 42 * sc * pulse, 18 * sc * pulse, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+          ctx.globalAlpha = active ? 1 : 0.5;
           if (this.assets.crate) ctx.drawImage(this.assets.crate, sx - 42 * sc, sy - 60 * sc, 84 * sc, 74 * sc);
-          this._drawWorldBadge(`🛶 ${part.name}`, sx, sy - 64 * sc, '#facc15');
+          ctx.globalAlpha = 1;
+          if (active) {
+            this._drawWorldBadge(`🛶 ${part.name}`, sx, sy - 64 * sc, '#facc15');
+            drawGuideMarker(ctx, sx, sy - 84 * sc, this.elapsedTime);
+          } else {
+            this._drawWorldBadge(`🔒 ${part.name} (STEP 3)`, sx, sy - 64 * sc, '#94a3b8');
+          }
         }
       });
     }
@@ -1292,6 +1358,12 @@ class RainforestSurvivalGame {
         ctx.translate(sx, sy);
         this._drawAnimatedExplorer(ctx, this.assets.player, 88 * sc, 94 * sc, p.moving, p.walkPhase, p.facing, breath);
         ctx.restore();
+
+        const near = this._getNearestInteractable();
+        if (near && this.state === 'playing') {
+          const isGoal = ['wood', 'build_shelter', 'part', 'build_raft'].includes(near.type);
+          drawInteractPrompt(ctx, sx, sy - 112 * sc, near.label, isGoal);
+        }
       }
     });
 
@@ -1371,34 +1443,22 @@ class RainforestSurvivalGame {
   }
 
   _drawObjectiveArrow(camX) {
-    let target = null;
-    let label = '';
-    if (this.missions.stage === 1) {
-      target = this.woods.find((w) => !w.collected);
-      label = '🪵 재료';
-    } else if (this.missions.stage === 2 || this.missions.stage === 5) {
-      target = this.shelterZone;
-      label = '⛺ 쉼터';
-    } else if (this.missions.stage === 3) {
-      target = this.parts.find((pt) => !pt.collected);
-      label = target ? `🛶 ${target.name}` : '🛶 부품';
-    } else if (this.missions.stage === 4) {
-      target = this.raftDock;
-      label = '🛶 선착장';
-    }
+    const { target, label } = this._getObjective();
     if (!target) return;
 
+    const px = this.player.x - camX;
+    const py = this._depthToScreenY(this.player.depth) - 36;
     const tx = target.x - camX;
-    const ty = this._depthToScreenY(target.depth) - 45;
-    if (tx >= 70 && tx <= this.viewW - 70 && ty >= 95 && ty <= this.viewH - 95) return;
+    const ty = this._depthToScreenY(target.depth) - 24;
+    const dx = tx - px;
+    const dy = ty - py;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 115) return;
 
-    const cx = this.viewW / 2;
-    const cy = this.viewH / 2;
-    const ang = Math.atan2(ty - cy, tx - cx);
-    const padX = this.viewW / 2 - 58;
-    const padY = this.viewH / 2 - 92;
-    const ax = cx + Math.max(-padX, Math.min(padX, Math.cos(ang) * padX));
-    const ay = cy + Math.max(-padY, Math.min(padY, Math.sin(ang) * padY));
+    const ang = Math.atan2(dy, dx);
+    const orbitR = 68;
+    const ax = px + Math.cos(ang) * orbitR;
+    const ay = py + Math.sin(ang) * orbitR;
 
     const ctx = this.ctx;
     ctx.save();
@@ -1406,18 +1466,18 @@ class RainforestSurvivalGame {
     ctx.save();
     ctx.rotate(ang);
     ctx.fillStyle = '#facc15';
-    ctx.strokeStyle = '#06100a';
+    ctx.strokeStyle = '#052e16';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(18, 0);
-    ctx.lineTo(-10, -11);
-    ctx.lineTo(-5, 0);
-    ctx.lineTo(-10, 11);
+    ctx.moveTo(16, 0);
+    ctx.lineTo(-9, -10);
+    ctx.lineTo(-4, 0);
+    ctx.lineTo(-9, 10);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-    this._drawWorldBadge(label, 0, -18, '#facc15');
+    this._drawWorldBadge(label, 0, -20, '#facc15');
     ctx.restore();
   }
 
