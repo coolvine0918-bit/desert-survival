@@ -552,5 +552,6 @@ html, body {
   .guide-grid { grid-template-columns: 1fr; }
   .cinematic-card .hero-media { height: 205px; }
   .stats-panel { min-width: 165px; padding: 9px 11px; }
-  .mission-panel { display: none; }
+  .mission-panel { padding: 7px 10px; max-width: 320px; }
+  .mission-text { font-size: 12px; }
 }

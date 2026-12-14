@@ -797,8 +797,8 @@ class SnowSurvivalGame {
       return;
     }
 
-    this.guide.update(dt, this._getGuideInfo());
     this._updateHud();
+    this.guide.update(dt, this._getGuideInfo());
   }
 
   /** 현재 단계의 목표물(가장 가까운 것)과 안내 문구 */
