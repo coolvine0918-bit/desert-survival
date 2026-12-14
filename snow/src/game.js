@@ -562,7 +562,6 @@ class SnowSurvivalGame {
     }
 
     for (const c of this.caches) {
-      if (!inViewX(c.x)) continue;
       if (c.cooldown <= 0 && this._dist25D(p.x, p.depth, c.x, c.depth) < 90) {
         return { type: 'cache', obj: c, label: '보급함 열기' };
       }
@@ -714,7 +713,6 @@ class SnowSurvivalGame {
     }
 
     for (const tree of this.pines) {
-      if (!inViewX(tree.x)) continue;
       const dx = p.x - tree.x;
       const dy = (p.depth - tree.depth) * 320;
       const dist = Math.hypot(dx, dy);
@@ -742,7 +740,6 @@ class SnowSurvivalGame {
     if (p.food <= 0) p.hp -= 3.2 * dt;
 
     for (const b of this.bears) {
-      if (!inViewX(b.x)) continue;
       const dPlayer = this._dist25D(p.x, p.depth, b.x, b.depth);
       const prevX = b.x;
 
@@ -1367,13 +1364,11 @@ class SnowSurvivalGame {
 
     m.fillStyle = '#1e3a8a';
     for (const tree of this.pines) {
-      if (!inViewX(tree.x)) continue;
       m.fillRect(tree.x * sx - 1.5, mapY(tree.depth) - 1.5, 3, 3);
     }
 
     m.fillStyle = '#fb923c';
     for (const c of this.caches) {
-      if (!inViewX(c.x)) continue;
       if (c.cooldown <= 0) m.fillRect(c.x * sx - 1.5, mapY(c.depth) - 1.5, 3, 3);
     }
 
@@ -1401,7 +1396,6 @@ class SnowSurvivalGame {
 
     m.fillStyle = '#ef4444';
     for (const b of this.bears) {
-      if (!inViewX(b.x)) continue;
       m.beginPath();
       m.arc(b.x * sx, mapY(b.depth), 2.6, 0, Math.PI * 2);
       m.fill();

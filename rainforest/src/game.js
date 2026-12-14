@@ -609,7 +609,6 @@ class RainforestSurvivalGame {
     }
 
     for (const tree of this.fruitTrees) {
-      if (!inViewX(tree.x)) continue;
       if (tree.cooldown <= 0 && this._dist25D(p.x, p.depth, tree.x, tree.depth) < 95) {
         return { type: 'fruit', obj: tree, label: '과일 따기' };
       }
@@ -804,7 +803,6 @@ class RainforestSurvivalGame {
 
     // 대나무 장애물 충돌
     for (const b of this.bamboos) {
-      if (!inViewX(b.x)) continue;
       const dx = p.x - b.x;
       const dy = (p.depth - b.depth) * 320;
       const dist = Math.hypot(dx, dy);
@@ -832,7 +830,6 @@ class RainforestSurvivalGame {
 
     // 5. 재규어 순찰 & 돌진 예고(!) + 덮치기
     for (const j of this.jaguars) {
-      if (!inViewX(j.x)) continue;
       const dPlayer = this._dist25D(p.x, p.depth, j.x, j.depth);
       const prevX = j.x;
 
@@ -1530,7 +1527,6 @@ class RainforestSurvivalGame {
     // 대나무 숲
     m.fillStyle = 'rgba(22, 101, 52, 0.85)';
     for (const b of this.bamboos) {
-      if (!inViewX(b.x)) continue;
       m.fillRect(b.x * sx - 1.5, mapY(b.depth) - 1.5, 3, 3);
     }
 
@@ -1572,7 +1568,6 @@ class RainforestSurvivalGame {
     // 재규어 (위험 표시)
     m.fillStyle = '#ef4444';
     for (const j of this.jaguars) {
-      if (!inViewX(j.x)) continue;
       m.beginPath();
       m.arc(j.x * sx, mapY(j.depth), 2.6, 0, Math.PI * 2);
       m.fill();
