@@ -46,6 +46,10 @@ class DesertSurvivalGame {
 
     this.assets = {};
     this._hudCache = {};
+    this._perfScale = 1;
+    this._frameAccum = 0;
+    this._frameCount = 0;
+    this._hudTimer = 0;
     this.sound = new SoundEngine();
     this.missions = new MissionManager();
 
@@ -273,10 +277,38 @@ class DesertSurvivalGame {
 
   async _init() {
     this.assets = await loadAssets();
+    this._desertTile = this._buildDesertTile(this.assets.desertBg);
     this.resetWorld();
     this.state = 'menu';
     this._render();
     requestAnimationFrame((t) => this._loop(t));
+  }
+
+  _buildDesertTile(img) {
+    if (!img) return null;
+    const half = 512;
+    const size = half * 2;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0, half, half);
+    g.save();
+    g.translate(size, 0);
+    g.scale(-1, 1);
+    g.drawImage(img, 0, 0, half, half);
+    g.restore();
+    g.save();
+    g.translate(0, size);
+    g.scale(1, -1);
+    g.drawImage(img, 0, 0, half, half);
+    g.restore();
+    g.save();
+    g.translate(size, size);
+    g.scale(-1, -1);
+    g.drawImage(img, 0, 0, half, half);
+    g.restore();
+    return c;
   }
 
   _bindButtons() {
@@ -359,22 +391,15 @@ class DesertSurvivalGame {
   _resize() {
     const isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
     this._isTouch = isTouch;
-    const maxDpr = isTouch ? (Math.max(window.innerWidth, window.innerHeight) > 1000 ? 0.85 : 1.0) : 1.25;
+    const maxDpr = isTouch ? (Math.max(window.innerWidth, window.innerHeight) > 1000 ? 0.8 : 0.95) : 1.0;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const renderScale = Math.max(0.55, dpr * (this._perfScale || 1));
     this.viewW = window.innerWidth;
     this.viewH = window.innerHeight;
-    this.canvas.width = Math.floor(this.viewW * dpr);
-    this.canvas.height = Math.floor(this.viewH * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (!isTouch && this.viewW > 0) {
-      const sunGrad = this.ctx.createRadialGradient(this.viewW * 0.08, this.viewH * 0.08, 20, this.viewW * 0.12, this.viewH * 0.12, this.viewW * 0.65);
-      sunGrad.addColorStop(0, 'rgba(255, 232, 168, 0.16)');
-      sunGrad.addColorStop(0.5, 'rgba(255, 210, 120, 0.05)');
-      sunGrad.addColorStop(1, 'rgba(255, 210, 120, 0)');
-      this._sunGrad = sunGrad;
-    } else {
-      this._sunGrad = null;
-    }
+    this.canvas.width = Math.floor(this.viewW * renderScale);
+    this.canvas.height = Math.floor(this.viewH * renderScale);
+    this.ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+    this.ctx.imageSmoothingQuality = 'low';
     if (this.state !== 'playing' && this.player) this._render();
   }
 
@@ -739,10 +764,24 @@ class DesertSurvivalGame {
   }
 
   _loop(timestamp) {
-    const dt = Math.min(0.05, (timestamp - this.lastTime) / 1000 || 0.016);
+    const rawDt = this.lastTime ? (timestamp - this.lastTime) : 16;
+    const dt = Math.min(0.05, rawDt / 1000 || 0.016);
     this.lastTime = timestamp;
 
     if (this.state === 'playing') {
+      if (rawDt > 0 && rawDt < 150) {
+        this._frameAccum += rawDt;
+        this._frameCount += 1;
+        if (this._frameCount >= 45) {
+          const avgMs = this._frameAccum / this._frameCount;
+          this._frameAccum = 0;
+          this._frameCount = 0;
+          if (avgMs > 22 && this._perfScale > 0.65) {
+            this._perfScale = Math.max(0.65, Number((this._perfScale - 0.15).toFixed(2)));
+            this._resize();
+          }
+        }
+      }
       this._update(dt);
       this._render();
     }
@@ -1071,8 +1110,12 @@ class DesertSurvivalGame {
     }
 
     this._findNearbyTarget();
-    this._updateHUD();
-    this.guide.update(dt, this._getGuideInfo());
+    this._hudTimer += dt;
+    if (this._hudTimer >= 0.1) {
+      this.guide.update(this._hudTimer, this._getGuideInfo());
+      this._hudTimer = 0;
+      this._updateHUD();
+    }
   }
 
   /** 현재 단계의 목표물(가장 가까운 것)과 안내 문구 */
@@ -1357,9 +1400,8 @@ class DesertSurvivalGame {
     const inView = (x, y, pad = 180) =>
       x + pad >= camX && x - pad <= camX + vw && y + pad >= camY && y - pad <= camY + vh;
 
-    ctx.clearRect(0, 0, vw, vh);
     ctx.save();
-    ctx.translate(-camX, -camY);
+    ctx.translate(-Math.round(camX), -Math.round(camY));
 
     // 1. 실사 사막 모래 배경
     this._drawDesertBackground(ctx, camX, camY, vw, vh);
@@ -1647,31 +1689,22 @@ class DesertSurvivalGame {
   }
 
   _drawDesertBackground(ctx, camX, camY, vw, vh) {
-    const bg = this.assets.desertBg;
-    if (!bg) {
+    const tile = this._desertTile;
+    if (!tile) {
       ctx.fillStyle = '#d4a36a';
       ctx.fillRect(camX, camY, vw, vh);
       return;
     }
 
-    const tileW = 800;
-    const tileH = 800;
-    const startCol = Math.floor(camX / tileW);
-    const endCol = Math.ceil((camX + vw) / tileW);
-    const startRow = Math.floor(camY / tileH);
-    const endRow = Math.ceil((camY + vh) / tileH);
+    const size = tile.width;
+    const startX = Math.floor(camX / size) * size;
+    const endX = camX + vw;
+    const startY = Math.floor(camY / size) * size;
+    const endY = camY + vh;
 
-    for (let row = startRow; row <= endRow; row++) {
-      for (let col = startCol; col <= endCol; col++) {
-        ctx.save();
-        const x = col * tileW;
-        const y = row * tileH;
-        const flipX = Math.abs(col) % 2 === 1 ? -1 : 1;
-        const flipY = Math.abs(row) % 2 === 1 ? -1 : 1;
-        ctx.translate(x + (flipX === -1 ? tileW : 0), y + (flipY === -1 ? tileH : 0));
-        ctx.scale(flipX, flipY);
-        ctx.drawImage(bg, 0, 0, tileW, tileH);
-        ctx.restore();
+    for (let y = startY; y < endY; y += size) {
+      for (let x = startX; x < endX; x += size) {
+        ctx.drawImage(tile, x, y);
       }
     }
   }
@@ -1967,12 +2000,6 @@ class DesertSurvivalGame {
   }
 
   _drawEnvironmentOverlays(ctx, vw, vh) {
-    // 좌측 상단 사막 직사광선 글레어 (데스크톱에서만 캐시된 그라데이션 사용)
-    if (!this._isTouch && this._sunGrad) {
-      ctx.fillStyle = this._sunGrad;
-      ctx.fillRect(0, 0, vw, vh);
-    }
-
     // 열기 상승 시 붉은-주황 비네팅 (터치 기기에서는 경량 플랫 틴트)
     if (this.player.heat > 60) {
       const intensity = ((this.player.heat - 60) / 40) * 0.42;

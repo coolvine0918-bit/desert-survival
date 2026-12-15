@@ -32,6 +32,7 @@ html, body {
 
 /* 상단 HUD */
 #hud-top {
+  contain: layout style;
   position: absolute;
   top: max(10px, env(safe-area-inset-top));
   left: max(12px, env(safe-area-inset-left));

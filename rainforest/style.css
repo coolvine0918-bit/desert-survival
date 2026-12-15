@@ -32,6 +32,7 @@ html, body {
 
 /* 화면 가장자리 위험 비네트 */
 #danger-vignette {
+  display: none;
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -42,11 +43,13 @@ html, body {
 }
 
 #danger-vignette.active {
+  display: block;
   opacity: 1;
 }
 
 /* 상단 HUD */
 #hud-top {
+  contain: layout style;
   position: absolute;
   top: max(10px, env(safe-area-inset-top));
   left: max(12px, env(safe-area-inset-left));

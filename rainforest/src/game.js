@@ -48,6 +48,11 @@ class RainforestSurvivalGame {
 
     this.assets = {};
     this._hudCache = {};
+    this._perfScale = 1;
+    this._frameAccum = 0;
+    this._frameCount = 0;
+    this._hudTimer = 0;
+    this._cachedStripH = 0;
     this.sound = new SoundEngine();
     this.missions = new MissionManager();
 
@@ -210,13 +215,15 @@ class RainforestSurvivalGame {
 
   _resize() {
     const isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-    const maxDpr = isTouch ? (Math.max(window.innerWidth, window.innerHeight) > 1000 ? 0.85 : 1.0) : 1.25;
+    const maxDpr = isTouch ? (Math.max(window.innerWidth, window.innerHeight) > 1000 ? 0.8 : 0.95) : 1.0;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const renderScale = Math.max(0.55, dpr * (this._perfScale || 1));
     this.viewW = window.innerWidth;
     this.viewH = window.innerHeight;
-    this.canvas.width = Math.floor(this.viewW * dpr);
-    this.canvas.height = Math.floor(this.viewH * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.canvas.width = Math.floor(this.viewW * renderScale);
+    this.canvas.height = Math.floor(this.viewH * renderScale);
+    this.ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+    this.ctx.imageSmoothingQuality = 'low';
     if (this.assets && (this.assets.jungleBg || this.assets.bgFar)) {
       this._rebuildRenderCaches();
       if (this.state !== 'playing') this._render();
@@ -720,10 +727,24 @@ class RainforestSurvivalGame {
 
   _loop(timestamp) {
     if (!this.lastTime) this.lastTime = timestamp;
-    const dt = Math.min(0.05, (timestamp - this.lastTime) / 1000);
+    const rawDt = timestamp - this.lastTime;
+    const dt = Math.min(0.05, rawDt / 1000);
     this.lastTime = timestamp;
 
     if (this.state === 'playing') {
+      if (rawDt > 0 && rawDt < 150) {
+        this._frameAccum += rawDt;
+        this._frameCount += 1;
+        if (this._frameCount >= 45) {
+          const avgMs = this._frameAccum / this._frameCount;
+          this._frameAccum = 0;
+          this._frameCount = 0;
+          if (avgMs > 22 && this._perfScale > 0.65) {
+            this._perfScale = Math.max(0.65, Number((this._perfScale - 0.15).toFixed(2)));
+            this._resize();
+          }
+        }
+      }
       this._update(dt);
       this._render();
     }
@@ -903,8 +924,12 @@ class RainforestSurvivalGame {
       return;
     }
 
-    this._updateHud();
-    this.guide.update(dt, this._getGuideInfo());
+    this._hudTimer += dt;
+    if (this._hudTimer >= 0.1) {
+      this.guide.update(this._hudTimer, this._getGuideInfo());
+      this._hudTimer = 0;
+      this._updateHud();
+    }
   }
 
   /** 현재 단계의 목표물(가장 가까운 것)과 안내 문구 */
@@ -1049,16 +1074,17 @@ class RainforestSurvivalGame {
   }
 
   _rebuildRenderCaches() {
-    if (this.assets.jungleBg) {
+    if (!this.groundTile && this.assets.jungleBg) {
       this.groundTile = this._buildGroundTile(this.assets.jungleBg);
     }
     const horizonY = this.viewH * GROUND_TOP_RATIO;
-    if (this.assets.bgFar && this.viewH > 0) {
+    const stripH = Math.max(1, Math.ceil(horizonY + 34));
+    if (this.assets.bgFar && this.viewH > 0 && this._cachedStripH !== stripH) {
       const img = this.assets.bgFar;
       const nh = img.naturalHeight || img.height;
       const nw = img.naturalWidth || img.width;
       if (nh > 0 && nw > 0) {
-        const stripH = Math.max(1, Math.ceil(horizonY + 34));
+        this._cachedStripH = stripH;
         const tileW = Math.max(1, Math.round(nw * (stripH / nh)));
         const c = document.createElement('canvas');
         c.width = tileW * 2;
@@ -1070,15 +1096,19 @@ class RainforestSurvivalGame {
         g.scale(-1, 1);
         g.drawImage(img, 0, 0, tileW + 1, stripH);
         g.restore();
+
+        // 중경 강물 그라데이션을 원경 스트립 하단에 사전 베이킹
+        const riverTopInStrip = Math.max(0, Math.floor(horizonY - 46));
+        const riverGrad = g.createLinearGradient(0, riverTopInStrip, 0, stripH);
+        riverGrad.addColorStop(0, 'rgba(12, 48, 52, 0.25)');
+        riverGrad.addColorStop(0.55, 'rgba(15, 76, 92, 0.85)');
+        riverGrad.addColorStop(1, 'rgba(22, 52, 30, 0.96)');
+        g.fillStyle = riverGrad;
+        g.fillRect(0, riverTopInStrip, c.width, stripH - riverTopInStrip);
+
         this.parallaxStrip = c;
       }
     }
-    const riverTop = horizonY - 46;
-    const riverGrad = this.ctx.createLinearGradient(0, riverTop, 0, horizonY + 18);
-    riverGrad.addColorStop(0, 'rgba(12, 48, 52, 0.25)');
-    riverGrad.addColorStop(0.55, 'rgba(15, 76, 92, 0.85)');
-    riverGrad.addColorStop(1, 'rgba(22, 52, 30, 0.96)');
-    this._riverGrad = riverGrad;
 
     const mistGrad = this.ctx.createLinearGradient(0, horizonY, 0, horizonY + 85);
     mistGrad.addColorStop(0, 'rgba(18, 46, 32, 0.72)');
@@ -1104,8 +1134,9 @@ class RainforestSurvivalGame {
     if (!strip) return;
     const period = strip.width;
     let startX = -((scrollX % period) + period) % period;
+    const iy = Math.floor(topY);
     for (let x = startX; x < this.viewW; x += period) {
-      this.ctx.drawImage(strip, x, topY);
+      this.ctx.drawImage(strip, Math.floor(x), iy);
     }
   }
 
@@ -1212,18 +1243,14 @@ class RainforestSurvivalGame {
     const ctx = this.ctx;
     const camX = Math.max(0, Math.min(WORLD_W - this.viewW, this.player.x - this.viewW / 2));
     const horizonY = this.viewH * GROUND_TOP_RATIO;
+    const horizonYi = Math.floor(horizonY);
     const inViewX = (x, pad = 200) => x + pad >= camX && x - pad <= camX + this.viewW;
 
-    ctx.clearRect(0, 0, this.viewW, this.viewH);
-
-    // 1. 원경 패럴랙스 (안개 낀 아마존 정글 캐노피 + 황금빛 햇살)
+    // 1. 원경 패럴랙스 (안개 낀 아마존 정글 캐노피 + 중경 강물 그라데이션 베이킹)
     this._drawParallaxMirrored(camX * 0.22, 0);
 
-    // 2. 중경 강물 & 정글 수변 실루엣
+    // 2. 중경 강물 물결
     const riverTop = horizonY - 46;
-    ctx.fillStyle = this._riverGrad || 'rgba(15, 76, 92, 0.85)';
-    ctx.fillRect(0, riverTop, this.viewW, 68);
-
     ctx.strokeStyle = 'rgba(167, 243, 208, 0.28)';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -1235,24 +1262,25 @@ class RainforestSurvivalGame {
     }
     ctx.stroke();
 
-    // 3. 근경 2.5D 정글 바닥 (사전 축소 타일링 + 수평선 안개 그라데이션)
+    // 3. 근경 2.5D 정글 바닥 (사전 축소 정수 좌표 타일링 + 수평선 안개 그라데이션)
     if (this.groundTile) {
       const tw = this.groundTile.width;
       const th = this.groundTile.height;
       const startX = -((camX % tw) + tw) % tw;
-      for (let y = horizonY; y < this.viewH; y += th) {
+      for (let y = horizonYi; y < this.viewH; y += th) {
+        const iy = Math.floor(y);
         for (let x = startX; x < this.viewW; x += tw) {
-          ctx.drawImage(this.groundTile, x, y);
+          ctx.drawImage(this.groundTile, Math.floor(x), iy);
         }
       }
     } else {
       ctx.fillStyle = '#142b1a';
-      ctx.fillRect(0, horizonY, this.viewW, this.viewH - horizonY);
+      ctx.fillRect(0, horizonYi, this.viewW, this.viewH - horizonYi);
     }
 
     // 지평선 안개 블렌딩
     ctx.fillStyle = this._mistGrad || 'rgba(18, 46, 32, 0.35)';
-    ctx.fillRect(0, horizonY, this.viewW, 85);
+    ctx.fillRect(0, horizonYi, this.viewW, 85);
 
     // 발자국 이펙트
     for (const fs of this.footsteps) {
