@@ -41,11 +41,12 @@ const GROUND_BOTTOM_RATIO = 0.94;
 class SnowSurvivalGame {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
-    this.ctx = this.canvas.getContext('2d');
+    this.ctx = this.canvas.getContext('2d', { alpha: false });
     this.minimap = document.getElementById('minimap-canvas');
     this.mctx = this.minimap.getContext('2d');
 
     this.assets = {};
+    this._hudCache = {};
     this.sound = new SoundEngine();
     this.missions = new MissionManager();
 
@@ -63,7 +64,9 @@ class SnowSurvivalGame {
     this.firstTryCount = 0;
     this.resourceQuizCount = 0;
 
-    this.snowFlakes = Array.from({ length: 160 }, () => ({
+    const isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    this._isTouch = isTouch;
+    this.snowFlakes = Array.from({ length: isTouch ? 55 : 90 }, () => ({
       x: Math.random(),
       y: Math.random(),
       r: 1.5 + Math.random() * 2.6,
@@ -187,17 +190,22 @@ class SnowSurvivalGame {
 
   _resize() {
     const isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-    const dpr = Math.min(window.devicePixelRatio || 1, isTouch ? 1.25 : 2);
+    const maxDpr = isTouch ? (Math.max(window.innerWidth, window.innerHeight) > 1000 ? 0.85 : 1.0) : 1.25;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.viewW = window.innerWidth;
     this.viewH = window.innerHeight;
     this.canvas.width = Math.floor(this.viewW * dpr);
     this.canvas.height = Math.floor(this.viewH * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.assets && (this.assets.snowBg || this.assets.bgFar)) {
+      this._rebuildRenderCaches();
+      if (this.state !== 'playing') this._render();
+    }
   }
 
   async _init() {
     this.assets = await loadAssets();
-    this.groundPattern = this.assets.snowBg ? this.ctx.createPattern(this.assets.snowBg, 'repeat') : null;
+    this._rebuildRenderCaches();
     this._resetWorld();
     this.state = 'menu';
     this._render();
@@ -205,6 +213,7 @@ class SnowSurvivalGame {
   }
 
   _resetWorld() {
+    this._hudCache = {};
     this.missions.reset();
     this.elapsedTime = 0;
     this.blizzardIntensity = 0;
@@ -244,7 +253,7 @@ class SnowSurvivalGame {
     this.commBase = { x: 1600, depth: 0.12, active: false };
 
     this.woods = [
-      { id: 1, x: 1120, depth: 0.48, collected: false },
+      { id: 1, x: 1460, depth: 0.66, collected: false },
       { id: 2, x: 2050, depth: 0.54, collected: false },
       { id: 3, x: 760, depth: 0.68, collected: false },
       { id: 4, x: 2420, depth: 0.62, collected: false },
@@ -284,13 +293,13 @@ class SnowSurvivalGame {
     ];
 
     this.pines = [
-      { x: 460, depth: 0.24 }, { x: 840, depth: 0.66 }, { x: 1180, depth: 0.24 },
-      { x: 1980, depth: 0.26 }, { x: 2440, depth: 0.34 }, { x: 2920, depth: 0.62 },
+      { x: 300, depth: 0.22 }, { x: 890, depth: 0.66 }, { x: 1020, depth: 0.24 },
+      { x: 1980, depth: 0.26 }, { x: 2360, depth: 0.28 }, { x: 3020, depth: 0.58 },
       { x: 240, depth: 0.48 }, { x: 1740, depth: 0.78 }, { x: 1460, depth: 0.28 },
-      { x: 160, depth: 0.78 }, { x: 580, depth: 0.42 }, { x: 780, depth: 0.86 },
-      { x: 1060, depth: 0.60 }, { x: 1360, depth: 0.52 }, { x: 1640, depth: 0.66 },
-      { x: 1920, depth: 0.46 }, { x: 2180, depth: 0.22 }, { x: 2360, depth: 0.70 },
-      { x: 2640, depth: 0.38 }, { x: 2820, depth: 0.84 }
+      { x: 160, depth: 0.78 }, { x: 580, depth: 0.42 }, { x: 640, depth: 0.88 },
+      { x: 1060, depth: 0.60 }, { x: 1320, depth: 0.52 }, { x: 1740, depth: 0.66 },
+      { x: 1920, depth: 0.46 }, { x: 2180, depth: 0.22 }, { x: 2290, depth: 0.76 },
+      { x: 2540, depth: 0.44 }, { x: 2700, depth: 0.86 }
     ];
 
     this.bears = [
@@ -331,6 +340,7 @@ class SnowSurvivalGame {
     this.sound.setBgmDucking(false);
     this.guide.reset();
     this.guide.update(0, this._getGuideInfo());
+    this._render();
   }
 
   pauseGame() {
@@ -339,6 +349,7 @@ class SnowSurvivalGame {
     this.sound.setBgmDucking(true);
     this.ui.overlay.classList.remove('hidden');
     this.ui.pauseCard.classList.remove('hidden');
+    this._render();
   }
 
   resumeGame() {
@@ -425,6 +436,7 @@ class SnowSurvivalGame {
 
     this.ui.overlay.classList.remove('hidden');
     this.ui.quizCard.classList.remove('hidden');
+    this._render();
   }
 
   _endGame(victory, reason) {
@@ -486,6 +498,7 @@ class SnowSurvivalGame {
 
     this.ui.overlay.classList.remove('hidden');
     this.ui.endCard.classList.remove('hidden');
+    this._render();
   }
 
   _showToast(msg) {
@@ -638,8 +651,8 @@ class SnowSurvivalGame {
 
     if (this.state === 'playing') {
       this._update(dt);
+      this._render();
     }
-    this._render();
     requestAnimationFrame((t) => this._loop(t));
   }
 
@@ -709,6 +722,7 @@ class SnowSurvivalGame {
       if (this.stepAccum >= 46) {
         this.stepAccum = 0;
         this.footsteps.push({ x: p.x, depth: p.depth, life: 1 });
+        if (this.footsteps.length > 20) this.footsteps.shift();
       }
     }
 
@@ -846,105 +860,190 @@ class SnowSurvivalGame {
     };
   }
 
+  _setText(key, el, val) {
+    if (this._hudCache[key] !== val) {
+      this._hudCache[key] = val;
+      el.textContent = val;
+    }
+  }
+
+  _setWidth(key, el, pct) {
+    if (this._hudCache[key] !== pct) {
+      this._hudCache[key] = pct;
+      el.style.width = `${pct}%`;
+    }
+  }
+
   _updateHud() {
     const p = this.player;
     const hp = Math.max(0, Math.round(p.hp));
     const warmth = Math.max(0, Math.round(p.warmth));
     const food = Math.max(0, Math.round(p.food));
 
-    this.ui.hpVal.textContent = hp;
-    this.ui.hpBar.style.width = `${hp}%`;
-    this.ui.warmthVal.textContent = warmth;
-    this.ui.warmthBar.style.width = `${warmth}%`;
-    this.ui.foodVal.textContent = food;
-    this.ui.foodBar.style.width = `${food}%`;
+    this._setText('hpVal', this.ui.hpVal, hp);
+    this._setWidth('hpBar', this.ui.hpBar, hp);
+    this._setText('warmthVal', this.ui.warmthVal, warmth);
+    this._setWidth('warmthBar', this.ui.warmthBar, warmth);
+    this._setText('foodVal', this.ui.foodVal, food);
+    this._setWidth('foodBar', this.ui.foodBar, food);
 
-    this.ui.invFood.textContent = p.rations;
-    this.ui.btnFoodCount.textContent = p.rations;
-    this.ui.invHeat.textContent = p.heatPacks;
-    this.ui.btnHeatCount.textContent = p.heatPacks;
-    this.ui.invWood.textContent = p.wood;
-    this.ui.invParts.textContent = `${p.parts}/5`;
+    this._setText('invFood', this.ui.invFood, p.rations);
+    this._setText('btnFoodCount', this.ui.btnFoodCount, p.rations);
+    this._setText('invHeat', this.ui.invHeat, p.heatPacks);
+    this._setText('btnHeatCount', this.ui.btnHeatCount, p.heatPacks);
+    this._setText('invWood', this.ui.invWood, p.wood);
+    this._setText('invParts', this.ui.invParts, `${p.parts}/5`);
 
     const hud = this.missions.getHudInfo();
-    this.ui.missionStage.textContent = hud.badge;
-    this.ui.missionDesc.textContent = hud.text;
+    this._setText('missionStage', this.ui.missionStage, hud.badge);
+    this._setText('missionDesc', this.ui.missionDesc, hud.text);
 
     const mins = String(Math.floor(this.elapsedTime / 60)).padStart(2, '0');
     const secs = String(Math.floor(this.elapsedTime % 60)).padStart(2, '0');
-    this.ui.surviveTimer.textContent = `${mins}:${secs}`;
+    this._setText('timer', this.ui.surviveTimer, `${mins}:${secs}`);
 
     const nearest = this._getNearestInteractable();
-    this.ui.interactLabel.textContent = nearest ? nearest.label : '탐색 / 채집';
+    this._setText('interactLabel', this.ui.interactLabel, nearest ? nearest.label : '탐색 / 채집');
 
     const danger = hp <= 32 || warmth <= 25 || this.blizzardIntensity > 0.4 || this.freezeIntensity > 0.4;
-    this.ui.dangerVignette.classList.toggle('active', danger);
+    if (this._hudCache.danger !== danger) {
+      this._hudCache.danger = danger;
+      this.ui.dangerVignette.classList.toggle('active', danger);
+    }
 
     const dState = this.missions.disasterState;
     const dType = this.missions.disasterType;
-    if (dState === 'warning' || dState === 'active') {
-      this.ui.alertBanner.classList.remove('hidden');
-      this.ui.alertBanner.classList.toggle('freeze-mode', dType === 'freeze');
-      this.ui.alertIcon.textContent = dType === 'blizzard' ? '🌨️' : '🥶';
+    const showAlert = dState === 'warning' || dState === 'active';
+    if (this._hudCache.showAlert !== showAlert) {
+      this._hudCache.showAlert = showAlert;
+      this.ui.alertBanner.classList.toggle('hidden', !showAlert);
+    }
+    if (showAlert) {
+      const isFreeze = dType === 'freeze';
+      if (this._hudCache.freezeMode !== isFreeze) {
+        this._hudCache.freezeMode = isFreeze;
+        this.ui.alertBanner.classList.toggle('freeze-mode', isFreeze);
+      }
+      this._setText('alertIcon', this.ui.alertIcon, dType === 'blizzard' ? '🌨️' : '🥶');
+      let alertMsg;
       if (dType === 'blizzard') {
-        this.ui.alertText.textContent = dState === 'warning'
+        alertMsg = dState === 'warning'
           ? '극지 눈보라 접근 중! 이글루로 대피하세요!'
           : '거센 눈보라 강타 중! 이글루 밖은 급속 냉각!';
       } else {
-        this.ui.alertText.textContent = dState === 'warning'
+        alertMsg = dState === 'warning'
           ? '극한 한파 경보! 모닥불 옆으로 피하세요!'
           : '혹한파 진행 중! 체온이 급격히 떨어집니다!';
       }
-      this.ui.alertCountdown.textContent = this.missions.stage === 5
+      this._setText('alertText', this.ui.alertText, alertMsg);
+      const cdText = this.missions.stage === 5
         ? `${Math.ceil(this.missions.finalHoldTimer)}s`
         : `${Math.ceil(this.missions.disasterTimer)}s`;
-    } else {
-      this.ui.alertBanner.classList.add('hidden');
+      this._setText('alertCountdown', this.ui.alertCountdown, cdText);
     }
   }
 
-  _drawParallaxMirrored(img, scrollX, topY, height) {
-    if (!img) return;
-    const ctx = this.ctx;
-    const imgW = (img.naturalWidth || img.width) * (height / (img.naturalHeight || img.height));
-    const period = imgW * 2;
-    let startX = -((scrollX % period) + period) % period;
-    for (let x = startX - period; x < this.viewW + period; x += imgW) {
-      const tileIdx = Math.round((x - startX) / imgW);
-      ctx.save();
-      if (Math.abs(tileIdx) % 2 === 1) {
-        ctx.translate(x + imgW, topY);
-        ctx.scale(-1, 1);
-        ctx.drawImage(img, 0, 0, imgW + 1, height);
-      } else {
-        ctx.drawImage(img, x, topY, imgW + 1, height);
+  _buildGroundTile(img) {
+    if (!img) return null;
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    if (!iw || !ih) return null;
+    const tileW = 512;
+    const tileH = Math.max(128, Math.round(tileW * (ih / iw) * (0.62 / 1.1)));
+    const c = document.createElement('canvas');
+    c.width = tileW;
+    c.height = tileH;
+    c.getContext('2d').drawImage(img, 0, 0, tileW, tileH);
+    return c;
+  }
+
+  _rebuildRenderCaches() {
+    if (this.assets.snowBg) {
+      this.groundTile = this._buildGroundTile(this.assets.snowBg);
+    }
+    const horizonY = this.viewH * GROUND_TOP_RATIO;
+    if (this.assets.bgFar && this.viewH > 0) {
+      const img = this.assets.bgFar;
+      const nh = img.naturalHeight || img.height;
+      const nw = img.naturalWidth || img.width;
+      if (nh > 0 && nw > 0) {
+        const stripH = Math.max(1, Math.ceil(horizonY + 34));
+        const tileW = Math.max(1, Math.round(nw * (stripH / nh)));
+        const c = document.createElement('canvas');
+        c.width = tileW * 2;
+        c.height = stripH;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0, tileW + 1, stripH);
+        g.save();
+        g.translate(tileW * 2, 0);
+        g.scale(-1, 1);
+        g.drawImage(img, 0, 0, tileW + 1, stripH);
+        g.restore();
+        this.parallaxStrip = c;
       }
-      ctx.restore();
+    }
+    const iceHorizonGrad = this.ctx.createLinearGradient(0, horizonY - 40, 0, horizonY + 18);
+    iceHorizonGrad.addColorStop(0, 'rgba(186, 230, 253, 0.1)');
+    iceHorizonGrad.addColorStop(0.6, 'rgba(125, 211, 252, 0.45)');
+    iceHorizonGrad.addColorStop(1, 'rgba(226, 232, 240, 0.85)');
+    this._iceHorizonGrad = iceHorizonGrad;
+
+    const mistGrad = this.ctx.createLinearGradient(0, horizonY, 0, horizonY + 75);
+    mistGrad.addColorStop(0, 'rgba(203, 213, 225, 0.72)');
+    mistGrad.addColorStop(1, 'rgba(203, 213, 225, 0)');
+    this._mistGrad = mistGrad;
+
+    if (!this._shelterGlow) {
+      const gc = document.createElement('canvas');
+      gc.width = 128;
+      gc.height = 128;
+      const gg = gc.getContext('2d');
+      const glow = gg.createRadialGradient(64, 64, 4, 64, 64, 64);
+      glow.addColorStop(0, 'rgba(251, 146, 60, 0.45)');
+      glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      gg.fillStyle = glow;
+      gg.fillRect(0, 0, 128, 128);
+      this._shelterGlow = gc;
+    }
+  }
+
+  _drawParallaxMirrored(scrollX, topY) {
+    const strip = this.parallaxStrip;
+    if (!strip) return;
+    const period = strip.width;
+    let startX = -((scrollX % period) + period) % period;
+    for (let x = startX; x < this.viewW; x += period) {
+      this.ctx.drawImage(strip, x, topY);
     }
   }
 
   _drawWorldBadge(text, x, y, color = '#f0f9ff') {
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.font = 'bold 12px Pretendard, sans-serif';
-    if (!this._badgeWidthCache) this._badgeWidthCache = new Map();
-    let w = this._badgeWidthCache.get(text);
-    if (w === undefined) {
-      w = Math.max(82, ctx.measureText(text).width + 20);
-      this._badgeWidthCache.set(text, w);
+    if (!this._badgeCanvasCache) this._badgeCanvasCache = new Map();
+    const key = `${text}|${color}`;
+    let entry = this._badgeCanvasCache.get(key);
+    if (!entry) {
+      const c = document.createElement('canvas');
+      const g = c.getContext('2d');
+      g.font = 'bold 12px Pretendard, sans-serif';
+      const w = Math.max(82, Math.ceil(g.measureText(text).width + 20));
+      c.width = w + 2;
+      c.height = 24;
+      g.font = 'bold 12px Pretendard, sans-serif';
+      g.fillStyle = 'rgba(7, 17, 30, 0.85)';
+      g.strokeStyle = 'rgba(125, 211, 252, 0.25)';
+      g.lineWidth = 1;
+      g.beginPath();
+      g.roundRect(1, 1, w, 22, 11);
+      g.fill();
+      g.stroke();
+      g.fillStyle = color;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(text, w / 2 + 1, 12);
+      entry = { canvas: c, w };
+      this._badgeCanvasCache.set(key, entry);
     }
-    ctx.fillStyle = 'rgba(7, 17, 30, 0.85)';
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.25)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(x - w / 2, y - 22, w, 22, 11);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = color;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, x, y - 11);
-    ctx.restore();
+    this.ctx.drawImage(entry.canvas, Math.round(x - entry.w / 2), Math.round(y - 23));
   }
 
   _drawAnimatedExplorer(ctx, img, w, h, moving, walkPhase, facing, breath) {
@@ -1017,39 +1116,29 @@ class SnowSurvivalGame {
     ctx.clearRect(0, 0, this.viewW, this.viewH);
 
     // 1. 원경 극지 설산 + 오로라 패럴랙스
-    this._drawParallaxMirrored(this.assets.bgFar, camX * 0.22, 0, horizonY + 34);
+    this._drawParallaxMirrored(camX * 0.22, 0);
 
     // 2. 중경 빙하 수평선 안개
-    const iceHorizonGrad = ctx.createLinearGradient(0, horizonY - 40, 0, horizonY + 18);
-    iceHorizonGrad.addColorStop(0, 'rgba(186, 230, 253, 0.1)');
-    iceHorizonGrad.addColorStop(0.6, 'rgba(125, 211, 252, 0.45)');
-    iceHorizonGrad.addColorStop(1, 'rgba(226, 232, 240, 0.85)');
-    ctx.fillStyle = iceHorizonGrad;
+    ctx.fillStyle = this._iceHorizonGrad || 'rgba(125, 211, 252, 0.45)';
     ctx.fillRect(0, horizonY - 40, this.viewW, 58);
 
-    // 3. 근경 2.5D 설원 바닥
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, horizonY, this.viewW, this.viewH - horizonY);
-    ctx.clip();
-    if (this.groundPattern) {
-      ctx.save();
-      ctx.translate(-camX, horizonY);
-      ctx.scale(1.1, 0.62);
-      ctx.fillStyle = this.groundPattern;
-      ctx.fillRect(camX / 1.1, 0, this.viewW / 1.1 + 100, (this.viewH - horizonY) / 0.62 + 100);
-      ctx.restore();
+    // 3. 근경 2.5D 설원 바닥 (사전 축소 타일링)
+    if (this.groundTile) {
+      const tw = this.groundTile.width;
+      const th = this.groundTile.height;
+      const startX = -((camX % tw) + tw) % tw;
+      for (let y = horizonY; y < this.viewH; y += th) {
+        for (let x = startX; x < this.viewW; x += tw) {
+          ctx.drawImage(this.groundTile, x, y);
+        }
+      }
     } else {
       ctx.fillStyle = '#cbd5e1';
       ctx.fillRect(0, horizonY, this.viewW, this.viewH - horizonY);
     }
 
-    const mistGrad = ctx.createLinearGradient(0, horizonY, 0, horizonY + 75);
-    mistGrad.addColorStop(0, 'rgba(203, 213, 225, 0.72)');
-    mistGrad.addColorStop(1, 'rgba(203, 213, 225, 0)');
-    ctx.fillStyle = mistGrad;
+    ctx.fillStyle = this._mistGrad || 'rgba(203, 213, 225, 0.36)';
     ctx.fillRect(0, horizonY, this.viewW, 75);
-    ctx.restore();
 
     // 눈 위 발자국
     for (const fs of this.footsteps) {
@@ -1107,13 +1196,10 @@ class SnowSurvivalGame {
           const sx = this.shelterZone.x - camX;
           const sy = this._depthToScreenY(this.shelterZone.depth);
           if (this.missions.shelterBuilt) {
-            const glow = ctx.createRadialGradient(sx, sy - 20 * sc, 10, sx, sy - 20 * sc, 145 * sc);
-            glow.addColorStop(0, 'rgba(251, 146, 60, 0.45)');
-            glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
-            ctx.fillStyle = glow;
-            ctx.beginPath();
-            ctx.arc(sx, sy - 20 * sc, 145 * sc, 0, Math.PI * 2);
-            ctx.fill();
+            if (this._shelterGlow) {
+              const r = 145 * sc;
+              ctx.drawImage(this._shelterGlow, sx - r, sy - 20 * sc - r, r * 2, r * 2);
+            }
             if (this.assets.shelter) ctx.drawImage(this.assets.shelter, sx - 92 * sc, sy - 125 * sc, 184 * sc, 150 * sc);
             this._drawWorldBadge('🔥 이글루 대피소', sx, sy - 128 * sc, '#fed7aa');
             if (this.missions.stage === 5) drawGuideMarker(ctx, sx, sy - 148 * sc, this.elapsedTime, '#fb923c', '여기로 대피!');
@@ -1136,15 +1222,23 @@ class SnowSurvivalGame {
     }
 
     for (const w of this.woods) {
-      if (w.collected || !inViewX(w.x)) continue;
+      if (w.collected || this.missions.stage !== 1 || !inViewX(w.x)) continue;
       renderList.push({
         depth: w.depth,
         draw: (sc) => {
           const sx = w.x - camX;
           const sy = this._depthToScreenY(w.depth);
+          const pulse = 1 + Math.sin(this.elapsedTime * 5) * 0.09;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.92)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(sx, sy - 6 * sc, 38 * sc * pulse, 16 * sc * pulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
           if (this.assets.crate) ctx.drawImage(this.assets.crate, sx - 38 * sc, sy - 54 * sc, 76 * sc, 68 * sc);
           this._drawWorldBadge('🪵 방한 재료', sx, sy - 58 * sc, '#fde68a');
-          if (this.missions.stage === 1) drawGuideMarker(ctx, sx, sy - 78 * sc, this.elapsedTime);
+          drawGuideMarker(ctx, sx, sy - 78 * sc, this.elapsedTime);
         }
       });
     }
@@ -1270,16 +1364,15 @@ class SnowSurvivalGame {
       item.draw(this._depthScale(item.depth));
     }
 
-    // 5. 눈발 / 블리자드 이펙트
+    // 5. 눈발 / 블리자드 이펙트 (배치 사각형 렌더링)
     const snowPower = 0.25 + this.blizzardIntensity * 0.75;
     ctx.fillStyle = `rgba(241, 245, 249, ${0.75 * snowPower})`;
     for (const sf of this.snowFlakes) {
       const windPush = this.blizzardIntensity * 1.3;
       const fx = ((sf.x + this.elapsedTime * (0.06 + windPush) * sf.spd) % 1) * this.viewW;
       const fy = ((sf.y + this.elapsedTime * (0.22 + this.blizzardIntensity * 0.5) * sf.spd) % 1) * this.viewH;
-      ctx.beginPath();
-      ctx.arc(fx, fy, sf.r, 0, Math.PI * 2);
-      ctx.fill();
+      const sz = sf.r * 1.7;
+      ctx.fillRect(fx, fy, sz, sz);
     }
 
     if (this.blizzardIntensity > 0.02) {
@@ -1297,7 +1390,7 @@ class SnowSurvivalGame {
 
     this._drawObjectiveArrow(camX);
     this._renderFrame = (this._renderFrame || 0) + 1;
-    if (this._renderFrame % 3 === 1) {
+    if (this._renderFrame % 8 === 1) {
       this._renderMinimap();
     }
   }
@@ -1372,9 +1465,11 @@ class SnowSurvivalGame {
       if (c.cooldown <= 0) m.fillRect(c.x * sx - 1.5, mapY(c.depth) - 1.5, 3, 3);
     }
 
-    m.fillStyle = '#fde047';
-    for (const wd of this.woods) {
-      if (!wd.collected) m.fillRect(wd.x * sx - 2, mapY(wd.depth) - 2, 4, 4);
+    if (this.missions.stage === 1) {
+      m.fillStyle = '#facc15';
+      for (const wd of this.woods) {
+        if (!wd.collected) m.fillRect(wd.x * sx - 2.5, mapY(wd.depth) - 2.5, 5, 5);
+      }
     }
 
     m.fillStyle = this.missions.shelterBuilt ? '#f97316' : '#38bdf8';
@@ -1385,11 +1480,13 @@ class SnowSurvivalGame {
     m.fillStyle = '#7dd3fc';
     m.fillRect(this.commBase.x * sx - 4, 14, 8, 6);
 
-    m.fillStyle = '#facc15';
+    const partsActive = this.missions.stage === 3;
+    m.fillStyle = partsActive ? '#facc15' : 'rgba(148, 163, 184, 0.35)';
+    const partR = partsActive ? 3.8 : 2.2;
     for (const part of this.parts) {
       if (!part.collected) {
         m.beginPath();
-        m.arc(part.x * sx, mapY(part.depth), 3.4, 0, Math.PI * 2);
+        m.arc(part.x * sx, mapY(part.depth), partR, 0, Math.PI * 2);
         m.fill();
       }
     }

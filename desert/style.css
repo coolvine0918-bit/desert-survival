@@ -45,9 +45,7 @@ html, body {
 }
 
 .stats-panel {
-  background: rgba(20, 14, 8, 0.72);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(20, 14, 8, 0.85);
   border: 1px solid rgba(255, 215, 150, 0.25);
   border-radius: 16px;
   padding: 10px 14px;
@@ -106,9 +104,7 @@ html, body {
 .mission-panel {
   flex: 1;
   max-width: 440px;
-  background: rgba(20, 14, 8, 0.75);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(20, 14, 8, 0.85);
   border: 1px solid rgba(255, 215, 150, 0.28);
   border-radius: 16px;
   padding: 10px 16px;
@@ -165,8 +161,7 @@ html, body {
 }
 
 .timer-box {
-  background: rgba(20, 14, 8, 0.72);
-  backdrop-filter: blur(10px);
+  background: rgba(20, 14, 8, 0.85);
   border: 1px solid rgba(255, 215, 150, 0.25);
   border-radius: 14px;
   padding: 7px 14px;
@@ -301,7 +296,6 @@ html, body {
   position: relative;
   display: grid;
   place-items: center;
-  backdrop-filter: blur(4px);
 }
 
 #joystick-knob {
@@ -402,9 +396,7 @@ html, body {
 .overlay {
   position: absolute;
   inset: 0;
-  background: rgba(15, 10, 5, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(15, 10, 5, 0.84);
   display: grid;
   place-items: center;
   z-index: 30;
@@ -680,5 +672,15 @@ html, body {
   }
   .overlay {
     background: rgba(15, 10, 5, 0.88);
+  }
+  .bar-fill {
+    transition: none !important;
+  }
+  .stats-panel,
+  .mission-panel,
+  .timer-box,
+  .action-btn,
+  #minimap-canvas {
+    box-shadow: none !important;
   }
 }

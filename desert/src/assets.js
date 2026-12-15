@@ -14,6 +14,8 @@ const ASSET_MANIFEST = {
   quicksand: { src: 'assets/quicksand.jpg', cutout: true }
 };
 
+const IS_TOUCH = typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
+
 function isNearWhite(r, g, b, threshold = 220, maxDiff = 34) {
   const min = Math.min(r, g, b);
   const max = Math.max(r, g, b);
@@ -21,9 +23,10 @@ function isNearWhite(r, g, b, threshold = 220, maxDiff = 34) {
 }
 
 function cutoutWhiteBackground(img, maxSize = 256) {
+  const effectiveMax = IS_TOUCH ? Math.round(maxSize * 0.65) : maxSize;
   const natW = img.naturalWidth || img.width;
   const natH = img.naturalHeight || img.height;
-  const scale = Math.min(1, maxSize / Math.max(natW, natH));
+  const scale = Math.min(1, effectiveMax / Math.max(natW, natH));
   const w = Math.max(1, Math.round(natW * scale));
   const h = Math.max(1, Math.round(natH * scale));
 
@@ -91,20 +94,18 @@ function cutoutWhiteBackground(img, maxSize = 256) {
       const curr = comp[cHead++];
       const cx = curr % w;
       const cy = (curr - cx) / w;
-      const neighbors = [
-        cx > 0 ? curr - 1 : -1,
-        cx < w - 1 ? curr + 1 : -1,
-        cy > 0 ? curr - w : -1,
-        cy < h - 1 ? curr + w : -1
-      ];
-      for (const n of neighbors) {
-        if (n < 0 || visited[n] || innerChecked[n]) continue;
+      const checkNeighbor = (n) => {
+        if (visited[n] || innerChecked[n]) return;
         const np = n * 4;
         if (isNearWhite(data[np], data[np + 1], data[np + 2], 232, 22)) {
           innerChecked[n] = 1;
           comp.push(n);
         }
-      }
+      };
+      if (cx > 0) checkNeighbor(curr - 1);
+      if (cx < w - 1) checkNeighbor(curr + 1);
+      if (cy > 0) checkNeighbor(curr - w);
+      if (cy < h - 1) checkNeighbor(curr + w);
     }
 
     // 4픽셀 이상인 흰색 덩어리는 갇힌 배경으로 간주해 투명화

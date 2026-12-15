@@ -110,71 +110,102 @@ export function createGuide({ accent = '#7dd3fc', steps, idleSeconds = 22, onIdl
   };
 }
 
+const _markerCache = new Map();
+const _promptCache = new Map();
+
 /**
  * 캔버스 위 "여기!" 바운스 마커 (현재 단계 목표물 위에 표시)
  */
 export function drawGuideMarker(ctx, x, y, time, color = '#facc15', text = '여기!') {
-  const bob = Math.sin(time * 6) * 6;
-  const yy = y - 18 + bob;
-  ctx.save();
-  ctx.fillStyle = color;
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(x, yy + 14);
-  ctx.lineTo(x - 13, yy - 2);
-  ctx.lineTo(x - 5, yy - 2);
-  ctx.lineTo(x - 5, yy - 14);
-  ctx.lineTo(x + 5, yy - 14);
-  ctx.lineTo(x + 5, yy - 2);
-  ctx.lineTo(x + 13, yy - 2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  const key = `${color}|${text}`;
+  let entry = _markerCache.get(key);
+  if (!entry) {
+    const c = document.createElement('canvas');
+    const g = c.getContext('2d');
+    g.font = 'bold 13px sans-serif';
+    const w = Math.max(40, Math.ceil(g.measureText(text).width + 18));
+    const h = 58;
+    const ax = w / 2;
+    const ay = 42;
+    c.width = w;
+    c.height = h;
 
-  ctx.font = 'bold 13px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const w = ctx.measureText(text).width + 16;
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(x - w / 2, yy - 36, w, 20, 10);
-  else ctx.rect(x - w / 2, yy - 36, w, 20);
-  ctx.fill();
-  ctx.fillStyle = color;
-  ctx.fillText(text, x, yy - 26);
-  ctx.restore();
+    g.fillStyle = color;
+    g.strokeStyle = 'rgba(0, 0, 0, 0.75)';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.moveTo(ax, ay + 14);
+    g.lineTo(ax - 13, ay - 2);
+    g.lineTo(ax - 5, ay - 2);
+    g.lineTo(ax - 5, ay - 14);
+    g.lineTo(ax + 5, ay - 14);
+    g.lineTo(ax + 5, ay - 2);
+    g.lineTo(ax + 13, ay - 2);
+    g.closePath();
+    g.fill();
+    g.stroke();
+
+    g.font = 'bold 13px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const pw = g.measureText(text).width + 16;
+    g.fillStyle = 'rgba(0, 0, 0, 0.78)';
+    g.beginPath();
+    if (g.roundRect) g.roundRect(ax - pw / 2, ay - 36, pw, 20, 10);
+    else g.rect(ax - pw / 2, ay - 36, pw, 20);
+    g.fill();
+    g.fillStyle = color;
+    g.fillText(text, ax, ay - 26);
+
+    entry = { canvas: c, ax, ay };
+    _markerCache.set(key, entry);
+  }
+  const bob = Math.sin(time * 6) * 6;
+  ctx.drawImage(entry.canvas, Math.round(x - entry.ax), Math.round(y - 18 + bob - entry.ay));
 }
 
 /** 플레이어 머리 위 "[👆 터치] ○○" 상호작용 안내 */
 export function drawInteractPrompt(ctx, x, y, label, highlight = false) {
-  ctx.save();
-  ctx.font = 'bold 13px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const keyText = '👆 터치';
-  const keyW = ctx.measureText(keyText).width + 12;
-  const labelW = ctx.measureText(label).width;
-  const total = keyW + 8 + labelW + 16;
-  const left = x - total / 2;
+  const key = `${label}|${highlight ? 1 : 0}`;
+  let entry = _promptCache.get(key);
+  if (!entry) {
+    const c = document.createElement('canvas');
+    const g = c.getContext('2d');
+    g.font = 'bold 13px sans-serif';
+    const keyText = '👆 터치';
+    const keyW = g.measureText(keyText).width + 12;
+    const labelW = g.measureText(label).width;
+    const total = Math.ceil(keyW + 8 + labelW + 16);
+    c.width = total + 4;
+    c.height = 30;
 
-  ctx.fillStyle = highlight ? 'rgba(250, 204, 21, 0.95)' : 'rgba(5, 12, 22, 0.85)';
-  ctx.strokeStyle = highlight ? '#000' : 'rgba(255,255,255,0.4)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(left, y - 13, total, 26, 13);
-  else ctx.rect(left, y - 13, total, 26);
-  ctx.fill();
-  ctx.stroke();
+    const left = 2;
+    const cy = 15;
+    g.font = 'bold 13px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
 
-  ctx.fillStyle = highlight ? '#111827' : '#f8fafc';
-  ctx.strokeStyle = highlight ? '#111827' : '#f8fafc';
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(left + 6, y - 9, keyW, 18, 5);
-  else ctx.rect(left + 6, y - 9, keyW, 18);
-  ctx.stroke();
-  ctx.fillText(keyText, left + 6 + keyW / 2, y + 1);
-  ctx.textAlign = 'left';
-  ctx.fillText(label, left + 6 + keyW + 8, y + 1);
-  ctx.restore();
+    g.fillStyle = highlight ? 'rgba(250, 204, 21, 0.95)' : 'rgba(5, 12, 22, 0.85)';
+    g.strokeStyle = highlight ? '#000' : 'rgba(255,255,255,0.4)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    if (g.roundRect) g.roundRect(left, cy - 13, total, 26, 13);
+    else g.rect(left, cy - 13, total, 26);
+    g.fill();
+    g.stroke();
+
+    g.fillStyle = highlight ? '#111827' : '#f8fafc';
+    g.strokeStyle = highlight ? '#111827' : '#f8fafc';
+    g.beginPath();
+    if (g.roundRect) g.roundRect(left + 6, cy - 9, keyW, 18, 5);
+    else g.rect(left + 6, cy - 9, keyW, 18);
+    g.stroke();
+    g.fillText(keyText, left + 6 + keyW / 2, cy + 1);
+    g.textAlign = 'left';
+    g.fillText(label, left + 6 + keyW + 8, cy + 1);
+
+    entry = { canvas: c, hw: c.width / 2, hh: 15 };
+    _promptCache.set(key, entry);
+  }
+  ctx.drawImage(entry.canvas, Math.round(x - entry.hw), Math.round(y - entry.hh));
 }

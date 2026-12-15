@@ -3,7 +3,6 @@
  */
 const ASSET_MANIFEST = {
   bgFar: { src: 'assets/bg-far.jpg', cutout: false },
-  uiHero: { src: 'assets/ui-hero.jpg', cutout: false },
   jungleBg: { src: 'assets/jungle-bg.jpg', cutout: false },
   player: { src: 'assets/player.jpg', cutout: true },
   shelter: { src: 'assets/shelter.jpg', cutout: true, maxSize: 320 },
@@ -16,6 +15,8 @@ const ASSET_MANIFEST = {
   jaguar: { src: 'assets/jaguar.jpg', cutout: true }
 };
 
+const IS_TOUCH = typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
+
 function isNearWhite(r, g, b, threshold = 220, maxDiff = 34) {
   const min = Math.min(r, g, b);
   const max = Math.max(r, g, b);
@@ -23,9 +24,10 @@ function isNearWhite(r, g, b, threshold = 220, maxDiff = 34) {
 }
 
 function cutoutWhiteBackground(img, maxSize = 256) {
+  const effectiveMax = IS_TOUCH ? Math.round(maxSize * 0.65) : maxSize;
   const natW = img.naturalWidth || img.width;
   const natH = img.naturalHeight || img.height;
-  const scale = Math.min(1, maxSize / Math.max(natW, natH));
+  const scale = Math.min(1, effectiveMax / Math.max(natW, natH));
   const w = Math.max(1, Math.round(natW * scale));
   const h = Math.max(1, Math.round(natH * scale));
 

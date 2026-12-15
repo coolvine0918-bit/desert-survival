@@ -17,10 +17,13 @@ export class SoundEngine {
     this.bgmAudio = new Audio('escape.mp3');
     this.bgmAudio.loop = true;
     this.bgmAudio.volume = 0.36;
-    this.bgmAudio.preload = 'auto';
+    this.bgmAudio.preload = 'none';
 
     this.muted = false;
     this.started = false;
+    this._ducked = false;
+    this._lastSquall = -1;
+    this._lastSwarm = -1;
   }
 
   unlock() {
@@ -58,6 +61,8 @@ export class SoundEngine {
   }
 
   setBgmDucking(ducked) {
+    if (this._ducked === ducked) return;
+    this._ducked = ducked;
     this.bgmAudio.volume = ducked ? 0.1 : 0.36;
   }
 
@@ -130,6 +135,8 @@ export class SoundEngine {
   setSquallLevel(level) {
     if (!this.ctx || !this.rainGain) return;
     const clamped = Math.max(0, Math.min(1, level));
+    if (Math.abs(clamped - this._lastSquall) < 0.015) return;
+    this._lastSquall = clamped;
     this.rainGain.gain.setTargetAtTime(clamped * 0.42, this.ctx.currentTime, 0.12);
     this.rainFilter.frequency.setTargetAtTime(850 + clamped * 950, this.ctx.currentTime, 0.15);
   }
@@ -137,6 +144,8 @@ export class SoundEngine {
   setSwarmLevel(level) {
     if (!this.ctx || !this.swarmGain) return;
     const clamped = Math.max(0, Math.min(1, level));
+    if (Math.abs(clamped - this._lastSwarm) < 0.015) return;
+    this._lastSwarm = clamped;
     this.swarmGain.gain.setTargetAtTime(clamped * 0.14, this.ctx.currentTime, 0.12);
   }
 

@@ -24,10 +24,13 @@ export class SoundEngine {
     this.bgmAudio = new Audio('bgm.mp3');
     this.bgmAudio.loop = true;
     this.bgmAudio.volume = 0.42;
-    this.bgmAudio.preload = 'auto';
+    this.bgmAudio.preload = 'none';
 
     this.muted = false;
     this.started = false;
+    this._ducked = false;
+    this._lastStorm = -1;
+    this._lastFlood = -1;
   }
 
   unlock() {
@@ -73,6 +76,8 @@ export class SoundEngine {
   }
 
   setBgmDucking(ducked) {
+    if (this._ducked === ducked) return;
+    this._ducked = ducked;
     this.bgmAudio.volume = ducked ? 0.12 : 0.42;
   }
 
@@ -226,8 +231,10 @@ export class SoundEngine {
 
   setStormIntensity(level) {
     if (!this.ctx || !this.stormLowGain || !this.stormHighGain) return;
-    const now = this.ctx.currentTime;
     const clamped = Math.max(0, Math.min(1, level));
+    if (Math.abs(clamped - this._lastStorm) < 0.015) return;
+    this._lastStorm = clamped;
+    const now = this.ctx.currentTime;
     this.stormLowGain.gain.setTargetAtTime(0.015 + clamped * 0.92, now, 0.28);
     this.stormLowFilter.frequency.setTargetAtTime(220 + clamped * 340, now, 0.28);
     this.stormHighGain.gain.setTargetAtTime(0.005 + clamped * 0.62, now, 0.28);
@@ -236,8 +243,10 @@ export class SoundEngine {
 
   setFloodIntensity(level) {
     if (!this.ctx || !this.floodLowGain || !this.floodMidGain || !this.floodSprayGain) return;
-    const now = this.ctx.currentTime;
     const clamped = Math.max(0, Math.min(1, level));
+    if (Math.abs(clamped - this._lastFlood) < 0.015) return;
+    this._lastFlood = clamped;
+    const now = this.ctx.currentTime;
     this.floodLowGain.gain.setTargetAtTime(clamped * 0.98, now, 0.24);
     this.floodLowFilter.frequency.setTargetAtTime(180 + clamped * 260, now, 0.24);
     this.floodMidGain.gain.setTargetAtTime(clamped * 0.76, now, 0.24);

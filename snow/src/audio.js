@@ -16,10 +16,12 @@ export class SoundEngine {
     this.bgmAudio = new Audio('no-limits.mp3');
     this.bgmAudio.loop = true;
     this.bgmAudio.volume = 0.24;
-    this.bgmAudio.preload = 'auto';
+    this.bgmAudio.preload = 'none';
 
     this.muted = false;
     this.started = false;
+    this._ducked = false;
+    this._lastBlizzard = -1;
   }
 
   unlock() {
@@ -56,6 +58,8 @@ export class SoundEngine {
   }
 
   setBgmDucking(ducked) {
+    if (this._ducked === ducked) return;
+    this._ducked = ducked;
     this.bgmAudio.volume = ducked ? 0.05 : 0.24;
   }
 
@@ -129,6 +133,8 @@ export class SoundEngine {
   setBlizzardLevel(level) {
     if (!this.ctx || !this.windLowGain) return;
     const clamped = Math.max(0, Math.min(1, level));
+    if (Math.abs(clamped - this._lastBlizzard) < 0.015) return;
+    this._lastBlizzard = clamped;
     const now = this.ctx.currentTime;
     this.windLowGain.gain.setTargetAtTime(clamped * 0.85, now, 0.14);
     this.windLowFilter.frequency.setTargetAtTime(280 + clamped * 360, now, 0.18);
